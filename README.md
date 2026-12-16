@@ -32,6 +32,7 @@ Note: the TikTok connection uses an unofficial library (tiktok-live-connector), 
 Everything is synthesized, no sound files needed. Options go on the page URL, e.g. `http://localhost:3000/?vol=0.7`
 - `vol=0.8` master volume, `sound=0` mute everything, `announcer=0` effects only
 - `tts=server` robot radio voice (works anywhere), `tts=browser` your computer's voices, default `auto`
+- `voice=commander|general|hype|soldier|captain|robot` picks the server voice (default commander)
 - Press M on the page to mute/unmute
 In OBS/LIVE Studio browser sources sound plays by itself. In a normal Chrome tab click the page once to enable it.
 Announcer calls: joins, jet/nuke launches, eliminations, comebacks, lead changes, time warnings, round start and winner.

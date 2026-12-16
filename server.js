@@ -27,7 +27,7 @@ app.get('/api/sim', (req, res) => {
   res.json({ ok: true });
 });
 app.get('/tts', (req, res) => {
-  try { res.type('audio/wav').set('Cache-Control', 'max-age=86400').send(tts(String(req.query.text || ''))); }
+  try { res.type('audio/wav').set('Cache-Control', 'max-age=86400').send(tts(String(req.query.text || ''), String(req.query.voice || 'commander'))); }
   catch (e) { res.status(500).end(); }
 });
 const server = http.createServer(app);

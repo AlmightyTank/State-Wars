@@ -1,8 +1,9 @@
 // Sound effects (synthesized, no files) + announcer. Options in the page URL:
 //   ?vol=0.8   ?sound=0 (mute all)   ?announcer=0   ?tts=server|browser|auto
+//   ?voice=commander|general|hype|soldier|captain|robot   (used by the server voice)
 (function () {
   const q = new URLSearchParams(location.search);
-  const O = { vol: +(q.get('vol') || .8), muted: q.get('sound') === '0', ann: q.get('announcer') !== '0', tts: q.get('tts') || 'auto' };
+  const O = { vol: +(q.get('vol') || .8), muted: q.get('sound') === '0', ann: q.get('announcer') !== '0', tts: q.get('tts') || 'auto', voice: q.get('voice') || 'commander' };
   let ctx, sfx, annIn, master, noise, annBusy = false;
 
   function use(c, dest) {            // dest = where everything is routed (also used by the offline test)
@@ -63,7 +64,7 @@
   const clean = n => String(n || '').replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 16) || 'a viewer';
   function duck(on) { if (sfx) sfx.gain.setTargetAtTime(on ? .45 : 1, ctx.currentTime, .1); }
   async function speakServer(text) {
-    const r = await fetch('/tts?text=' + encodeURIComponent(text)); const buf = await ctx.decodeAudioData(await r.arrayBuffer());
+    const r = await fetch('/tts?voice=' + encodeURIComponent(O.voice) + '&text=' + encodeURIComponent(text)); const buf = await ctx.decodeAudioData(await r.arrayBuffer());
     return new Promise(res => { const s = ctx.createBufferSource(); s.buffer = buf; s.connect(annIn); s.onended = res; s.start(); setTimeout(res, 12000); });
   }
   function browserVoice() {
