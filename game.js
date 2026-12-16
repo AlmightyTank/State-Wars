@@ -1,8 +1,13 @@
 import fs from 'fs';
 import { STATES } from './states.js';
 
-const PALETTE = ['#7b2fbf','#e8671a','#d62e2e','#2f9e44','#e0a800','#2b6cd9','#12a5a5','#c2185b',
-  '#6d4c41','#7cb518','#f06292','#00897b','#8e24aa','#ef6c00','#3949ab','#b71c1c'];
+// 56 distinct colors: golden-angle hues, cycling saturation/lightness bands (skips the tan of unclaimed land)
+const hsl = (h, s, l) => { s /= 100; l /= 100; const k = n => (n + h / 30) % 12, f = n => l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); };
+const BANDS = [[78, 44], [62, 56], [88, 34], [70, 66]];
+const PALETTE = []; for (let i = 0; PALETTE.length < 56; i++) { const h = (i * 137.508) % 360; if (h > 38 && h < 56 && i % 4 === 3) continue; const [s, l] = BANDS[i % 4]; PALETTE.push(hsl(h, s, l)); }
+const rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+const cdist = (a, b) => { const x = rgb(a), y = rgb(b); return Math.hypot(x[0] - y[0], (x[1] - y[1]) * 1.2, x[2] - y[2]); };
 const UNCLAIMED = '#e3d3a2';
 const AMBIG = new Set(['IN','OR','ME','OK','LA','PA','MA','DE','ID','AL','CO','MD','OH','HI']);
 
@@ -154,12 +159,15 @@ export class Game {
     if (!t.color) t.color = this.pickColor(ti);
     this.banner(`${STATES_NAME(t.a)} IS BACK!`, `+${got} areas · ${this.cfg.wallSeconds}s wall`, 'back', { a: t.a });
   }
-  pickColor(ti) { // palette color least used by neighbouring teams
-    const tally = {}; PALETTE.forEach(c => (tally[c] = 0)); const { counties } = this.map;
+  pickColor(ti) { // a color no other state uses; of the free ones, the one farthest from neighbouring states
+    const used = new Set(this.teams.filter(o => o.color).map(o => o.color)), { counties } = this.map;
+    const nbc = new Set();
     for (let i = 0; i < this.n; i++) if (this.owner[i] === ti)
-      for (const j of counties[i].nb) { const o = this.teams[this.owner[j]]; if (o.color && o.players > 0 && this.owner[j] !== ti) tally[o.color]++; }
-    const min = Math.min(...Object.values(tally)), opts = PALETTE.filter(c => tally[c] === min);
-    return opts[(Math.random() * opts.length) | 0];
+      for (const j of counties[i].nb) { const o = this.teams[this.owner[j]]; if (o && o.color && this.owner[j] !== ti) nbc.add(o.color); }
+    let free = PALETTE.filter(c => !used.has(c)); if (!free.length) free = PALETTE;
+    let best = free[0], bs = -1;
+    for (const c of free) { let m = 1e9; for (const n of nbc) m = Math.min(m, cdist(c, n)); if (m > bs + 1e-9 || (Math.abs(m - bs) < 1e-9 && Math.random() < .5)) { bs = m; best = c; } }
+    return best;
   }
   banner(title, sub, kind, extra = {}) { this.banners.push({ title: title.toUpperCase(), sub, kind, ...extra }); }
   centroid(ti) {
