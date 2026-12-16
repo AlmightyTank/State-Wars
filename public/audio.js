@@ -4,7 +4,7 @@
 (function () {
   const q = new URLSearchParams(location.search);
   const O = { vol: +(q.get('vol') || .8), muted: q.get('sound') === '0', ann: q.get('announcer') !== '0', tts: q.get('tts') || 'auto', voice: q.get('voice') || 'commander' };
-  let ctx, sfx, annIn, master, noise, annBusy = false;
+  let ctx, sfx, annIn, annDirect, master, noise, annBusy = false;
 
   function use(c, dest) {            // dest = where everything is routed (also used by the offline test)
     ctx = c; master = dest;
@@ -12,6 +12,7 @@
     const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 280;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3800;
     const g = c.createGain(); g.gain.value = 1.3; annIn = hp; hp.connect(lp); lp.connect(g); g.connect(dest);
+    annDirect = c.createGain(); annDirect.gain.value = 1.1; annDirect.connect(dest);
     noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
     const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
@@ -63,9 +64,16 @@
   const queue = [];
   const clean = n => String(n || '').replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 16) || 'a viewer';
   function duck(on) { if (sfx) sfx.gain.setTargetAtTime(on ? .45 : 1, ctx.currentTime, .1); }
-  async function speakServer(text) {
-    const r = await fetch('/tts?voice=' + encodeURIComponent(O.voice) + '&text=' + encodeURIComponent(text)); const buf = await ctx.decodeAudioData(await r.arrayBuffer());
-    return new Promise(res => { const s = ctx.createBufferSource(); s.buffer = buf; s.connect(annIn); s.onended = res; s.start(); setTimeout(res, 12000); });
+  async function speakServer(parts) {            // each part is a cached clip; played back-to-back
+    const clips = await Promise.all(parts.map(async p => {
+      const r = await fetch('/tts?voice=' + encodeURIComponent(O.voice) + '&text=' + encodeURIComponent(p));
+      return { buf: await ctx.decodeAudioData(await r.arrayBuffer()), eleven: r.headers.get('X-Voice') === 'eleven' };
+    }));
+    return new Promise(res => {
+      let t = ctx.currentTime + .05, last;
+      clips.forEach(c => { const s = ctx.createBufferSource(); s.buffer = c.buf; s.connect(c.eleven ? annDirect : annIn); s.start(t); t += c.buf.duration - .03; last = s; });
+      last.onended = res; setTimeout(res, 15000);
+    });
   }
   function browserVoice() {
     if (!('speechSynthesis' in window)) return null;
@@ -76,20 +84,20 @@
     return new Promise(res => { const u = new SpeechSynthesisUtterance(text); u.voice = voice; u.rate = 1.05; u.pitch = .75; u.volume = Math.min(1, O.vol + .2);
       u.onend = u.onerror = res; speechSynthesis.speak(u); setTimeout(res, 12000); });
   }
-  async function speak(text) {
+  async function speak(parts) {
     const bv = O.tts === 'server' ? null : browserVoice();
-    if (bv && O.tts !== 'server') return speakBrowser(text, bv);
-    return speakServer(text);
+    if (bv) return speakBrowser(parts.join(' '), bv);
+    return speakServer(parts);
   }
   function next() {
     if (annBusy || !queue.length || !ctx) return;
-    const { text } = queue.shift(); annBusy = true; duck(true);
-    speak(text).catch(() => {}).then(() => { annBusy = false; duck(false); setTimeout(next, 120); });
+    const { parts } = queue.shift(); annBusy = true; duck(true);
+    speak(parts).catch(() => {}).then(() => { annBusy = false; duck(false); setTimeout(next, 120); });
   }
-  function say(text, pri = 1) {
+  function say(parts, pri = 1) {                  // parts: string or array of clips
     if (!ctx || O.muted || !O.ann || ctx.state !== 'running') return;
     if (annBusy && pri <= 1) return;
-    queue.push({ text, pri }); queue.sort((a, b) => b.pri - a.pri);
+    queue.push({ parts: [].concat(parts), pri }); queue.sort((a, b) => b.pri - a.pri);
     while (queue.length > 3) queue.pop();
     next();
   }

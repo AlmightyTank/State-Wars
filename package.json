@@ -5,7 +5,9 @@
   "main": "server.js",
   "type": "module",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node --env-file=.env server.js",
+    "demo": "node --env-file=.env server.js --demo",
+    "voices": "node --env-file=.env pregen.js"
   },
   "keywords": [],
   "author": "",

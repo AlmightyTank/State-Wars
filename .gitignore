@@ -1,2 +1,4 @@
 node_modules/
 stats.json
+.env
+voice-cache/

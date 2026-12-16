@@ -124,7 +124,7 @@ export class Game {
       target = bl.length ? bl[(Math.random() * bl.length) | 0] : enemies[(Math.random() * enemies.length) | 0];
     }
     const c = counties[target], round = this.round;
-    this.fx.push({ k: kind, x: c.cx, y: c.cy, from: this.centroid(ti), name: p?.name });
+    this.fx.push({ k: kind, a: this.teams[ti].a, x: c.cx, y: c.cy, from: this.centroid(ti), name: p?.name });
     setTimeout(() => {                       // land the strike when the animation hits
       if (this.round !== round || this.phase !== 'play') return;
       const t2 = Date.now(), seen = new Set([target]), q = [target], got = [];
@@ -152,7 +152,7 @@ export class Game {
     }
     t.elim = false; t.by = null;
     if (!t.color) t.color = this.pickColor(ti);
-    this.banner(`${STATES_NAME(t.a)} IS BACK!`, `+${got} areas · ${this.cfg.wallSeconds}s wall`, 'back');
+    this.banner(`${STATES_NAME(t.a)} IS BACK!`, `+${got} areas · ${this.cfg.wallSeconds}s wall`, 'back', { a: t.a });
   }
   pickColor(ti) { // palette color least used by neighbouring teams
     const tally = {}; PALETTE.forEach(c => (tally[c] = 0)); const { counties } = this.map;
@@ -161,7 +161,7 @@ export class Game {
     const min = Math.min(...Object.values(tally)), opts = PALETTE.filter(c => tally[c] === min);
     return opts[(Math.random() * opts.length) | 0];
   }
-  banner(title, sub, kind) { this.banners.push({ title: title.toUpperCase(), sub, kind }); }
+  banner(title, sub, kind, extra = {}) { this.banners.push({ title: title.toUpperCase(), sub, kind, ...extra }); }
   centroid(ti) {
     let sx = 0, sy = 0, n = 0; const { counties } = this.map;
     for (let i = 0; i < this.n; i++) if (this.owner[i] === ti) { sx += counties[i].cx; sy += counties[i].cy; n++; }
@@ -195,7 +195,7 @@ export class Game {
     this.teams.forEach((t, ti) => {
       if (t.players > 0 && !t.elim && land[ti] === 0) {
         t.elim = true; t.troops = 0; t.backAt = now + 4000;
-        this.banner(`${STATES_NAME(t.a)} IS OUT!`, `eliminated by ${STATES_NAME(t.by || '??')}`, 'out');
+        this.banner(`${STATES_NAME(t.a)} IS OUT!`, `eliminated by ${STATES_NAME(t.by || '??')}`, 'out', { a: t.a, by: t.by });
       }
     });
     this.land = land;
@@ -208,7 +208,7 @@ export class Game {
     if (best >= 0) {
       const a = this.teams[best].a; this.winner = a;
       this.stats.wins[a] = (this.stats.wins[a] || 0) + 1;
-      this.banner(`${STATES_NAME(a)} WINS!`, `${land[best]} areas conquered`, 'win');
+      this.banner(`${STATES_NAME(a)} WINS!`, `${land[best]} areas conquered`, 'win', { a });
     } else this.winner = null;
     try { fs.writeFileSync(this.statsFile, JSON.stringify(this.stats)); } catch {}
   }

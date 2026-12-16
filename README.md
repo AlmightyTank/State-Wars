@@ -36,3 +36,13 @@ Everything is synthesized, no sound files needed. Options go on the page URL, e.
 - Press M on the page to mute/unmute
 In OBS/LIVE Studio browser sources sound plays by itself. In a normal Chrome tab click the page once to enable it.
 Announcer calls: joins, jet/nuke launches, eliminations, comebacks, lead changes, time warnings, round start and winner.
+
+## ElevenLabs announcer voice (optional)
+1. Make an ElevenLabs account and copy your API key (Profile > API Keys)
+2. Copy `.env.example` to `.env` and paste the key after `ELEVENLABS_API_KEY=`
+3. Run `npm run voices` once. It pre-generates every fixed line (about 700 characters) and caches the audio in `voice-cache/`
+4. Start with `npm run demo` or `npm start` (these read `.env`)
+Lines are built from clips ("Texas" + "is out! Eliminated by" + "Oklahoma"), so live play reuses the cache and costs almost nothing.
+`ELEVENLABS_MAX_CHARS` stops new API calls past that many characters per month; the robot voice covers the rest.
+If the key is missing, wrong or out of credits, the game falls back to the robot voice automatically.
+`ELEVENLABS_VOICE_ID` picks the voice (use a premade voice; library voices can need a paid plan).

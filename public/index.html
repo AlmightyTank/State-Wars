@@ -5,7 +5,8 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden}
 canvas{position:absolute;left:50%;top:0;height:100vh;aspect-ratio:1080/1920;transform:translateX(-50%)}
 body.transparent{background:transparent}
 </style></head>
-<body><script src="audio.js"></script>
+<body><script src="lines.js"></script>
+<script src="audio.js"></script>
 <canvas id="c" width="1080" height="1920"></canvas>
 <script>
 const cv = document.getElementById('c'), g = cv.getContext('2d');
@@ -13,7 +14,7 @@ const UNCLAIMED = '#e3d3a2', INK = '#3a1a14', RED = '#c62828';
 const MX = 20, MY = 345, MS = 1.04;               // map placement on canvas
 let map, paths = [], allPath, borderPath, mapCv, mapG, S = null, flash = [], fxs = [], bannerQ = [], banner = null, imgs = {};
 let prevOwn = null, shake = 0, prevLeft = null, leader = null, lastLead = 0;
-const NAMES = {"AL": "Alabama", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware", "DC": "District Of Columbia", "FL": "Florida", "GA": "Georgia", "ID": "Idaho", "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas", "KY": "Kentucky", "LA": "Louisiana", "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi", "MO": "Missouri", "MT": "Montana", "NE": "Nebraska", "NV": "Nevada", "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico", "NY": "New York", "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma", "OR": "Oregon", "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina", "SD": "South Dakota", "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont", "VA": "Virginia", "WA": "Washington", "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming"};
+const NAMES = LINES.names, PH = LINES.phrases;
 const addEvt = () => {};
 
 fetch('map.json').then(r => r.json()).then(m => {
@@ -33,24 +34,24 @@ function jetBombTimes(f) {                         // mirrors drawJetFx timing
   return [0, 1, 2, 3, 4].map(i => 1.5 * ((L0 - 70 + i * 35) / (L0 + 140)));
 }
 function strikeSound(f) {
-  const name = A.clean(f.name);
-  if (f.k === 'nuke') { A.fx.siren(); A.fx.missile(); A.fx.boom(1.3); A.say(`Nuclear launch detected! ${name} launched a nuke!`, 3); }
-  else { A.fx.jet(); jetBombTimes(f).forEach(t => A.fx.bomb(t)); A.say(`Air strike incoming from ${name}`, 2); }
+  const st = NAMES[f.a] || 'A state';
+  if (f.k === 'nuke') { A.fx.siren(); A.fx.missile(); A.fx.boom(1.3); A.say([PH.nukeDetected, st, PH.nuked], 3); }
+  else { A.fx.jet(); jetBombTimes(f).forEach(t => A.fx.bomb(t)); A.say([PH.jet, st], 2); }
 }
 function bannerSound(b) {
-  const t = b.title.toLowerCase();
-  if (b.kind === 'out') { A.fx.out(); A.say(`${t} ${b.sub}`, 3); }
-  else if (b.kind === 'back') { A.fx.back(); A.say(t.replace('is back!', 'is back in the fight!'), 3); }
-  else if (b.kind === 'win') { A.fx.win(); A.say(`${t} ${b.sub}`, 4); }
+  const st = NAMES[b.a] || '';
+  if (b.kind === 'out') { A.fx.out(); A.say(b.by && NAMES[b.by] ? [st, PH.out, NAMES[b.by]] : [st, PH.outSolo], 3); }
+  else if (b.kind === 'back') { A.fx.back(); A.say([st, PH.back], 3); }
+  else if (b.kind === 'win') { A.fx.win(); A.say([st, PH.win], 4); }
 }
 function stateSounds(s, caps) {
   if (caps) A.fx.tick(caps);
-  (s.ev || []).forEach(e => { if (e.k === 'join') { A.fx.join(); if (e.first) A.say(`${NAMES[e.a]} enters the war!`, 1); } });
+  (s.ev || []).forEach(e => { if (e.k === 'join') { A.fx.join(); if (e.first) A.say([NAMES[e.a], PH.enters], 1); } });
   s.fx.forEach(strikeSound);
   if (prevLeft !== null) {
-    if (s.left > prevLeft + 20) { A.fx.horn(); A.say('New round! Comment your state to join the war!', 3); leader = null; }
+    if (s.left > prevLeft + 20) { A.fx.horn(); A.say(PH.newRound, 3); leader = null; }
     if (s.phase === 'play') {
-      [[60, 'One minute remaining'], [30, 'Thirty seconds remaining'], [10, 'Ten seconds!']].forEach(([t, txt]) => { if (prevLeft > t && s.left <= t) A.say(txt, 3); });
+      [[60, PH.min1], [30, PH.sec30], [10, PH.sec10]].forEach(([t, txt]) => { if (prevLeft > t && s.left <= t) A.say(txt, 3); });
       if (s.left <= 10 && s.left > 0 && s.left !== prevLeft) A.fx.beep();
       if (s.left === 0 && prevLeft > 0) A.fx.beep(520, .9);
     }
@@ -60,7 +61,7 @@ function stateSounds(s, caps) {
   if (s.phase === 'play' && act.length >= 2) {
     const top = act[0], margin = top.land - act[1].land, now = performance.now();
     if (leader === null) leader = top.a;
-    else if (top.a !== leader && margin >= 6 && now - lastLead > 20000) { leader = top.a; lastLead = now; A.fx.lead(); A.say(`${NAMES[top.a]} takes the lead!`, 2); }
+    else if (top.a !== leader && margin >= 6 && now - lastLead > 20000) { leader = top.a; lastLead = now; A.fx.lead(); A.say([NAMES[top.a], PH.lead], 2); }
   }
 }
 
