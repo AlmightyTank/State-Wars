@@ -1,0 +1,14 @@
+{
+  "roundSeconds": 360,
+  "heartTroops": 1,
+  "troopsPerCoin": 1,
+  "jetCoins": 100,
+  "nukeCoins": 5000,
+  "jetCounties": 18,
+  "nukeCounties": 220,
+  "attackCost": 2,
+  "maxAttacksPerTick": 8,
+  "comebackCounties": 4,
+  "wallSeconds": 15,
+  "winnerScreenSeconds": 9
+}

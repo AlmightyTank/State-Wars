@@ -1,0 +1,198 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>State Wars overlay</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+canvas{position:absolute;left:50%;top:0;height:100vh;aspect-ratio:1080/1920;transform:translateX(-50%)}
+body.transparent{background:transparent}
+</style></head>
+<body><canvas id="c" width="1080" height="1920"></canvas>
+<script>
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const UNCLAIMED = '#e3d3a2', INK = '#3a1a14', RED = '#c62828';
+const MX = 20, MY = 345, MS = 1.04;               // map placement on canvas
+let map, paths = [], allPath, borderPath, mapCv, mapG, S = null, flash = [], fxs = [], bannerQ = [], banner = null, imgs = {};
+let prevOwn = null, shake = 0;
+
+fetch('map.json').then(r => r.json()).then(m => {
+  map = m; paths = m.counties.map(c => new Path2D(c.d));
+  allPath = new Path2D(m.counties.map(c => c.d).join('')); borderPath = new Path2D(m.border);
+  mapCv = document.createElement('canvas'); mapCv.width = 1080; mapCv.height = 680; mapG = mapCv.getContext('2d');
+  connect();
+});
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onmessage = e => onState(JSON.parse(e.data));
+  ws.onclose = () => setTimeout(connect, 1500);
+}
+function onState(s) {
+  const now = performance.now();
+  if (prevOwn) for (let i = 0; i < s.own.length; i++) if (s.own[i] !== prevOwn[i] && flash.length < 600) flash.push({ i, t: now });
+  prevOwn = s.own; S = s;
+  s.banners.forEach(b => bannerQ.push(b));
+  s.fx.forEach(f => { fxs.push({ ...f, t: now }); if (f.k === 'nuke') shake = now; });
+  renderMap();
+}
+function renderMap() {
+  const m = mapG; m.clearRect(0, 0, 1080, 680);
+  m.save(); m.scale(MS, MS);
+  const byColor = {};
+  map.counties.forEach((c, i) => { const t = S.teams[S.own[i]]; const col = (t && t.pl > 0 && t.c) || UNCLAIMED; (byColor[col] ||= []).push(i); });
+  for (const col in byColor) { m.fillStyle = col; m.beginPath(); const p = new Path2D(); byColor[col].forEach(i => p.addPath(paths[i])); m.fill(p); }
+  m.lineJoin = 'round';
+  m.strokeStyle = 'rgba(60,30,20,.22)'; m.lineWidth = .35; m.stroke(allPath);
+  m.strokeStyle = 'rgba(40,20,14,.9)'; m.lineWidth = 1.5; m.stroke(borderPath);
+  // walls
+  m.strokeStyle = '#3d3d3d'; m.lineWidth = 2.4; m.setLineDash([3, 2]);
+  S.walls.forEach(i => m.stroke(paths[i]));
+  m.restore();
+}
+function avatar(url) {
+  if (!url) return null;
+  if (!imgs[url]) { const im = new Image(); im.src = url; imgs[url] = im; }
+  const im = imgs[url]; return im.complete && im.naturalWidth ? im : null;
+}
+function fmt(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'K' : '' + n; }
+function stroked(txt, x, y, size, fill, stroke, lw, align = 'center', maxW = 0) {
+  if (maxW) { g.font = `900 ${size}px Impact, 'Arial Black', sans-serif`; const w = g.measureText(txt).width; if (w > maxW) size = size * maxW / w; }
+  g.font = `900 ${size}px Impact, 'Arial Black', sans-serif`; g.textAlign = align; g.lineJoin = 'round';
+  g.lineWidth = lw; g.strokeStyle = stroke; g.strokeText(txt, x, y); g.fillStyle = fill; g.fillText(txt, x, y);
+}
+function rr(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  g.clearRect(0, 0, 1080, 1920);
+  // parchment bg
+  g.fillStyle = '#d9caa0'; g.fillRect(0, 0, 1080, 1920);
+  g.strokeStyle = 'rgba(120,90,50,.15)'; g.lineWidth = 1;
+  for (let x = 0; x < 1080; x += 54) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 1920); g.stroke(); }
+  for (let y = 0; y < 1920; y += 54) { g.beginPath(); g.moveTo(0, y); g.lineTo(1080, y); g.stroke(); }
+  g.strokeStyle = '#8c7a55'; g.lineWidth = 8; g.strokeRect(6, 6, 1068, 1908);
+
+  stroked('COMMENT YOUR STATE', 540, 132, 96, RED, '#2b0d0a', 14, 'center', 980);
+  stroked('TO JOIN', 540, 232, 96, RED, '#2b0d0a', 14, 'center', 980);
+  g.font = '900 34px Impact, sans-serif'; g.textAlign = 'center'; g.fillStyle = '#b0243a';
+  g.fillText('♥ = 1 TROOP  ·  100 = JET  ·  5K = NUKE', 540, 300);
+
+  if (!S) { g.fillStyle = INK; g.font = '40px sans-serif'; g.textAlign = 'center'; g.fillText('connecting…', 540, 700); return; }
+
+  // map frame
+  const sx = (now - shake < 500) ? (Math.random() - .5) * 14 * (1 - (now - shake) / 500) : 0;
+  const sy = sx ? (Math.random() - .5) * 14 : 0;
+  g.save(); g.translate(sx, sy);
+  g.fillStyle = '#8fbfae'; rr(MX - 6, MY - 14, 1052, 690, 8); g.fill();
+  g.strokeStyle = '#3b2a1c'; g.lineWidth = 6; g.stroke();
+  g.drawImage(mapCv, MX, MY);
+
+  g.save(); g.translate(MX, MY); g.scale(MS, MS);
+  // capture flashes
+  flash = flash.filter(f => now - f.t < 700);
+  flash.forEach(f => { g.globalAlpha = .85 * (1 - (now - f.t) / 700); g.fillStyle = '#fff'; g.fill(paths[f.i]); });
+  g.globalAlpha = 1;
+  // fx
+  fxs = fxs.filter(f => now - f.t < 2600);
+  fxs.forEach(f => {
+    const a = now - f.t;
+    if (f.from && a < 900) { // missile / jet travelling
+      const k = a / 900, x = f.from[0] + (f.x - f.from[0]) * k, y = f.from[1] + (f.y - f.from[1]) * k;
+      g.font = f.k === 'nuke' ? '34px sans-serif' : '24px sans-serif'; g.textAlign = 'center'; g.fillText(f.k === 'nuke' ? '🚀' : '✈️', x, y);
+    } else {
+      const k = Math.min(1, Math.max(0, (a - 900) / 1500)), r = (f.k === 'nuke' ? 120 : 45) * Math.sqrt(k) + 6;
+      g.globalAlpha = 1 - k;
+      const gr = g.createRadialGradient(f.x, f.y, 2, f.x, f.y, r);
+      gr.addColorStop(0, '#fff'); gr.addColorStop(.35, '#ffd24a'); gr.addColorStop(1, 'rgba(255,60,0,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(f.x, f.y, r, 0, 7); g.fill(); g.globalAlpha = 1;
+    }
+  });
+  // governors
+  S.teams.forEach(t => {
+    if (!t.pos || !t.gov || t.land < 6) return;
+    const [x, y] = t.pos, big = t.land >= 40, R = big ? 17 : 12;
+    g.save(); g.beginPath(); g.arc(x, y, R, 0, 7); g.closePath();
+    g.fillStyle = t.c || '#999'; g.fill(); g.lineWidth = 2.5; g.strokeStyle = '#fff'; g.stroke(); g.clip();
+    const im = avatar(t.gov.p);
+    if (im) g.drawImage(im, x - R, y - R, R * 2, R * 2);
+    else { g.fillStyle = '#fff'; g.font = `bold ${R}px sans-serif`; g.textAlign = 'center'; g.fillText((t.gov.n || '?')[0].toUpperCase(), x, y + R / 3); }
+    g.restore();
+    g.font = `${R}px sans-serif`; g.textAlign = 'center'; g.fillText('👑', x, y - R - 3);
+    if (big) {
+      const nm = 'GOV. ' + (t.gov.n || '').slice(0, 12), w = g.measureText(nm).width;
+      g.font = 'bold 11px sans-serif'; const tw = g.measureText(nm).width + 10;
+      g.fillStyle = '#e8d9a8'; rr(x - tw / 2, y + R + 2, tw, 15, 4); g.fill();
+      g.fillStyle = INK; g.textAlign = 'center'; g.fillText(nm, x, y + R + 13);
+      g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 3; g.font = 'bold 13px sans-serif';
+      g.strokeText(fmt(t.troops), x, y + R + 30); g.fillText(fmt(t.troops), x, y + R + 30);
+    }
+  });
+  g.restore(); g.restore();
+
+  // banner
+  if (!banner && bannerQ.length) { banner = { ...bannerQ.shift(), t: now }; }
+  if (banner) {
+    const a = now - banner.t, dur = banner.kind === 'win' ? 8000 : 3200;
+    if (a > dur) banner = null; else {
+      const k = Math.min(1, a / 250), out = Math.min(1, (dur - a) / 250);
+      g.save(); g.globalAlpha = Math.min(k, out); g.translate(540, 560 + (1 - k) * -30);
+      const col = { back: '#e91e63', out: '#b71c1c', win: '#ffc107' }[banner.kind];
+      g.fillStyle = 'rgba(40,28,22,.93)'; rr(-440, -70, 880, 150, 22); g.fill(); g.strokeStyle = col; g.lineWidth = 6; g.stroke();
+      stroked(banner.title, 0, 12, 64, '#fff', '#000', 6, 'center', 820);
+      g.font = 'bold 30px sans-serif'; g.fillStyle = '#e8d9a8'; g.textAlign = 'center'; g.fillText(banner.sub, 0, 62);
+      g.restore();
+    }
+  }
+
+  // timer
+  const m = Math.floor(S.left / 60), s = String(S.left % 60).padStart(2, '0');
+  g.fillStyle = 'rgba(40,28,22,.95)'; rr(250, 1062, 580, 66, 33); g.fill();
+  stroked(S.phase === 'over' ? 'NEW ROUND SOON' : `⏱ ${m}:${s} · MOST LAND WINS`, 540, 1109, 36, '#fff', '#000', 4);
+
+  // leaderboard (top land)
+  const top = S.teams.map((t, i) => ({ ...t, i })).filter(t => t.pl > 0).sort((a, b) => b.land - a.land).slice(0, 7);
+  const maxLand = Math.max(1, top[0]?.land || 1);
+  g.fillStyle = 'rgba(40,28,22,.92)'; rr(30, 1160, 620, 420, 16); g.fill();
+  stroked('TOP LAND', 340, 1205, 32, '#ffd24a', '#000', 4);
+  top.forEach((t, k) => {
+    const y = 1232 + k * 48;
+    g.fillStyle = t.c; rr(46, y, 70, 38, 6); g.fill();
+    g.fillStyle = '#fff'; g.font = '900 24px sans-serif'; g.textAlign = 'center'; g.fillText(t.a, 81, y + 28);
+    g.fillStyle = 'rgba(255,255,255,.12)'; rr(128, y + 8, 340, 22, 11); g.fill();
+    g.fillStyle = t.c; rr(128, y + 8, Math.max(14, 340 * t.land / maxLand), 22, 11); g.fill();
+    g.fillStyle = t.el ? '#ff6b6b' : '#fff'; g.font = 'bold 24px sans-serif'; g.textAlign = 'right';
+    g.fillText(t.el ? 'OUT' : t.land + '', 634, y + 28);
+    g.textAlign = 'left'; g.fillStyle = '#e8d9a8'; g.font = '16px sans-serif'; g.fillText(fmt(t.troops) + ' troops', 478, y + 27);
+  });
+  if (!top.length) { g.fillStyle = '#e8d9a8'; g.font = '30px sans-serif'; g.textAlign = 'center'; g.fillText('Waiting for the first state…', 340, 1380); }
+
+  // wins today
+  g.fillStyle = 'rgba(40,28,22,.92)'; rr(670, 1160, 380, 190, 16); g.fill();
+  stroked('WINS TODAY', 860, 1202, 28, '#ffd24a', '#000', 4);
+  S.wins.forEach(([a, n], k) => {
+    const y = 1220 + k * 42; g.fillStyle = '#c62828'; rr(690, y, 64, 34, 6); g.fill();
+    g.fillStyle = '#fff'; g.font = '900 22px sans-serif'; g.textAlign = 'center'; g.fillText(a, 722, y + 25);
+    g.textAlign = 'left'; g.font = 'bold 26px sans-serif'; g.fillStyle = '#ffd24a'; g.fillText(n + (n > 1 ? ' WINS' : ' WIN'), 768, y + 27);
+  });
+  // hall of fame
+  g.fillStyle = 'rgba(40,28,22,.92)'; rr(670, 1366, 380, 214, 16); g.fill();
+  stroked('🏆 HALL OF FAME', 860, 1408, 26, '#ffd24a', '#000', 4);
+  S.hall.forEach((h, k) => {
+    const y = 1432 + k * 46; g.fillStyle = '#fff'; g.font = 'bold 24px sans-serif'; g.textAlign = 'left';
+    g.fillText(k + 1, 690, y + 28);
+    g.save(); g.beginPath(); g.arc(738, y + 17, 17, 0, 7); g.clip();
+    const im = avatar(h.pic); if (im) g.drawImage(im, 721, y, 34, 34); else { g.fillStyle = '#777'; g.fillRect(721, y, 34, 34); }
+    g.restore();
+    g.fillStyle = '#e8d9a8'; g.font = 'bold 20px sans-serif'; g.fillText((h.name || '').slice(0, 9), 764, y + 24);
+    g.textAlign = 'right'; g.fillStyle = '#fff'; g.fillText(fmt(h.score), 1034, y + 24);
+  });
+
+  // winner takeover
+  if (S.phase === 'over' && S.winner) {
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, 1080, 1920);
+  }
+  // how to play strip
+  g.fillStyle = 'rgba(40,28,22,.92)'; rr(30, 1600, 1020, 120, 16); g.fill();
+  g.fillStyle = '#e8d9a8'; g.font = 'bold 30px sans-serif'; g.textAlign = 'center';
+  g.fillText('1. Comment your state name  2. Tap the screen = troops', 540, 1650);
+  g.fillText('3. Gifts: 100 coins = JET · 5,000 coins = NUKE', 540, 1695);
+}
+requestAnimationFrame(frame);
+</script></body></html>
