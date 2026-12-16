@@ -4,7 +4,7 @@
 (function () {
   const q = new URLSearchParams(location.search);
   const O = { vol: +(q.get('vol') || .8), muted: q.get('sound') === '0', ann: q.get('announcer') !== '0', tts: q.get('tts') || 'auto', voice: q.get('voice') || 'commander' };
-  let ctx, sfx, annIn, annDirect, master, noise, annBusy = false;
+  let ctx, sfx, annIn, annDirect, master, noise;
 
   function use(c, dest) {            // dest = where everything is routed (also used by the offline test)
     ctx = c; master = dest;
@@ -61,18 +61,29 @@
   };
 
   // ---------- announcer ----------
-  const queue = [];
+  const queue = []; let cur = null;
+  const COOL = { join: 12000, jet: 5000, lead: 20000 };           // min ms between lines of the same kind
+  const MAXAGE = { 1: 2000, 2: 4000, 3: 8000, 4: 1e12 };          // stale lines are skipped, not read late
+  const cool = {};
   const clean = n => String(n || '').replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 16) || 'a viewer';
   function duck(on) { if (sfx) sfx.gain.setTargetAtTime(on ? .45 : 1, ctx.currentTime, .1); }
-  async function speakServer(parts) {            // each part is a cached clip; played back-to-back
+  function trim(buf) {                                             // cut the silence around each clip
+    const d = buf.getChannelData(0), th = .012; let s = 0, e = d.length - 1;
+    while (s < e && Math.abs(d[s]) < th) s++; while (e > s && Math.abs(d[e]) < th) e--;
+    const pad = Math.floor(buf.sampleRate * .02); s = Math.max(0, s - pad); e = Math.min(d.length - 1, e + pad);
+    return { off: s / buf.sampleRate, dur: Math.max(.05, (e - s) / buf.sampleRate) };
+  }
+  async function speakServer(parts, item) {
     const clips = await Promise.all(parts.map(async p => {
       const r = await fetch('/tts?voice=' + encodeURIComponent(O.voice) + '&text=' + encodeURIComponent(p));
-      return { buf: await ctx.decodeAudioData(await r.arrayBuffer()), eleven: r.headers.get('X-Voice') !== 'robot' };
+      return { buf: await ctx.decodeAudioData(await r.arrayBuffer()), natural: r.headers.get('X-Voice') !== 'robot' };
     }));
     return new Promise(res => {
-      let t = ctx.currentTime + .05, last;
-      clips.forEach(c => { const s = ctx.createBufferSource(); s.buffer = c.buf; s.connect(c.eleven ? annDirect : annIn); s.start(t); t += c.buf.duration - .03; last = s; });
+      let t = ctx.currentTime + .03, last; const srcs = [];
+      clips.forEach(c => { const tr = trim(c.buf), s = ctx.createBufferSource(); s.buffer = c.buf; s.connect(c.natural ? annDirect : annIn);
+        s.start(t, tr.off, tr.dur); srcs.push(s); t += tr.dur + .015; last = s; });
       last.onended = res; setTimeout(res, 15000);
+      item.stop = () => { srcs.forEach(s => { try { s.stop(); } catch {} }); res(); };
     });
   }
   function browserVoice() {
@@ -80,25 +91,40 @@
     const v = speechSynthesis.getVoices().filter(x => /^en/i.test(x.lang)); if (!v.length) return null;
     return v.find(x => /male|david|daniel|alex|guy|mark/i.test(x.name)) || v[0];
   }
-  function speakBrowser(text, voice) {
-    return new Promise(res => { const u = new SpeechSynthesisUtterance(text); u.voice = voice; u.rate = 1.05; u.pitch = .75; u.volume = Math.min(1, O.vol + .2);
-      u.onend = u.onerror = res; speechSynthesis.speak(u); setTimeout(res, 12000); });
+  function speakBrowser(text, voice, item) {
+    return new Promise(res => { const u = new SpeechSynthesisUtterance(text); u.voice = voice; u.rate = 1.25; u.pitch = .75; u.volume = Math.min(1, O.vol + .2);
+      u.onend = u.onerror = res; speechSynthesis.speak(u); setTimeout(res, 12000); item.stop = () => { speechSynthesis.cancel(); res(); }; });
   }
-  async function speak(parts) {
+  async function speak(item) {
     const bv = O.tts === 'server' ? null : browserVoice();
-    if (bv) return speakBrowser(parts.join(' '), bv);
-    return speakServer(parts);
+    if (bv) return speakBrowser(item.parts.join(' '), bv, item);
+    return speakServer(item.parts, item);
   }
   function next() {
-    if (annBusy || !queue.length || !ctx) return;
-    const { parts } = queue.shift(); annBusy = true; duck(true);
-    speak(parts).catch(() => {}).then(() => { annBusy = false; duck(false); setTimeout(next, 120); });
+    if (cur || !queue.length || !ctx) return;
+    const now = performance.now();
+    while (queue.length && now - queue[0].t > MAXAGE[queue[0].pri]) queue.shift();
+    if (!queue.length) return;
+    const item = cur = queue.shift(); duck(true);
+    try { item.on && item.on.start && item.on.start(item.parts.join(' ')); } catch (e) { console.warn(e); }
+    speak(item).catch(() => {}).then(() => { try { item.on && item.on.end && item.on.end(); } catch (e) {} cur = null; duck(false); setTimeout(next, 60); });
   }
-  function say(parts, pri = 1) {                  // parts: string or array of clips
-    if (!ctx || O.muted || !O.ann || ctx.state !== 'running') return;
-    if (annBusy && pri <= 1) return;
-    queue.push({ parts: [].concat(parts), pri }); queue.sort((a, b) => b.pri - a.pri);
-    while (queue.length > 3) queue.pop();
+  function say(parts, pri = 1, key = '', on = null) {   // parts: string or array of clips; pri 1 (minor) .. 4 (must say)
+    // on.start(text) runs when the line begins to be spoken, on.end() when it finishes (used to point the camera)
+    if (!ctx || O.muted || !O.ann || ctx.state !== 'running') {
+      if (on && pri >= 2) { on.start && on.start([].concat(parts).join(' ')); setTimeout(() => on.end && on.end(), 2500); }   // no voice: still show it
+      return;
+    }
+    const now = performance.now();
+    if (key && cool[key] && now < cool[key]) return;
+    if (cur && pri <= 1) return;
+    if (key) cool[key] = now + (COOL[key] || 0);
+    queue.push({ parts: [].concat(parts), pri, t: now, on });
+    queue.sort((a, b) => b.pri - a.pri || a.t - b.t);
+    while (queue.length > 2) {                       // too many waiting: drop the least important, oldest first
+      let k = 0; queue.forEach((q, n) => { if (q.pri < queue[k].pri || (q.pri === queue[k].pri && q.t < queue[k].t)) k = n; }); queue.splice(k, 1);
+    }
+    if (cur && pri >= 3 && cur.pri <= 2 && cur.stop) cur.stop();   // important news cuts off small talk
     next();
   }
 

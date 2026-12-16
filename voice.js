@@ -17,8 +17,8 @@ const pending = new Map();
 
 // ---------- Kokoro (local) ----------
 const K_VOICE = process.env.KOKORO_VOICE || 'am_michael';
-const K_SPEED = +(process.env.KOKORO_SPEED || 1.05);
-const K_DIR = path.join(DIR, 'kokoro-' + K_VOICE);
+const K_SPEED = +(process.env.KOKORO_SPEED || 1.2);
+const K_DIR = path.join(DIR, `kokoro-${K_VOICE}-${K_SPEED}`);
 let kState = (PROVIDER === 'auto' || PROVIDER === 'kokoro') ? 'loading' : 'off', kTts = null, kErr = '';
 const kReady = kState === 'off' ? Promise.resolve(false) : (async () => {
   try {
