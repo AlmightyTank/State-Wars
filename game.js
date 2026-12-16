@@ -146,13 +146,16 @@ export class Game {
     const cnt = new Array(this.teams.length).fill(0);
     for (let i = 0; i < this.n; i++) cnt[this.owner[i]]++;
     let big = 0; cnt.forEach((v, k) => { if (v > cnt[big]) big = k; });
-    const pool = []; for (let i = 0; i < this.n; i++) if (this.owner[i] === big && this.wall[i] < now) pool.push(i);
+    // respawn inside the team's own home state (taking whoever holds it); fall back to the biggest team's land
+    let home = []; for (let i = 0; i < this.n; i++) if (counties[i].st === t.a && this.owner[i] !== ti && this.wall[i] < now) home.push(i);
+    const pool = home.length ? home : (() => { const p = []; for (let i = 0; i < this.n; i++) if (this.owner[i] === big && this.wall[i] < now) p.push(i); return p; })();
     if (!pool.length) return;
+    const inHome = home.length > 0;
     const start = pool[(Math.random() * pool.length) | 0];
     const seen = new Set([start]), q = [start]; let got = 0;
     while (q.length && got < this.cfg.comebackCounties) {
       const i = q.shift();
-      if (this.owner[i] === big) { this.owner[i] = ti; this.wall[i] = now + this.cfg.wallSeconds * 1000; got++; }
+      if (inHome ? (counties[i].st === t.a && this.owner[i] !== ti && this.wall[i] < now) : this.owner[i] === big) { this.owner[i] = ti; this.wall[i] = now + this.cfg.wallSeconds * 1000; got++; }
       for (const j of counties[i].nb) if (!seen.has(j)) { seen.add(j); q.push(j); }
     }
     t.elim = false; t.by = null;
