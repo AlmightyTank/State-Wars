@@ -2,6 +2,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { fileURLToPath } from 'url';
 import { tts as robot } from './tts.js';
 
 const KEY = process.env.ELEVENLABS_API_KEY;
@@ -9,7 +10,7 @@ const VOICE = process.env.ELEVENLABS_VOICE_ID || 'pNInz6obpgDQGcFmaJgB';      //
 const MODEL = process.env.ELEVENLABS_MODEL || 'eleven_flash_v2_5';           // cheaper/faster model
 const BASE = process.env.ELEVENLABS_BASE_URL || 'https://api.elevenlabs.io';
 const MAX = +(process.env.ELEVENLABS_MAX_CHARS || 8000);                      // stop calling the API past this many characters/month
-const DIR = new URL('./voice-cache/', import.meta.url).pathname;
+const DIR = fileURLToPath(new URL('./voice-cache/', import.meta.url));   // works on Windows too
 const USAGE = path.join(DIR, 'usage.json');
 let off = 0, warned = false;
 const pending = new Map();

@@ -2,6 +2,7 @@ import express from 'express';
 import { WebSocketServer } from 'ws';
 import fs from 'fs';
 import http from 'http';
+import { fileURLToPath } from 'url';
 import { Game } from './game.js';
 import { speakClip, status as voiceStatus } from './voice.js';
 
@@ -17,7 +18,7 @@ const map = JSON.parse(fs.readFileSync(new URL('./public/map.json', import.meta.
 const game = new Game(map, cfg);
 
 const app = express();
-app.use(express.static(new URL('./public', import.meta.url).pathname));
+app.use(express.static(fileURLToPath(new URL('./public', import.meta.url))));
 // quick manual testing:  /api/sim?type=comment&uid=bob&text=texas   |  type=like&count=50  |  type=gift&coins=100
 app.get('/api/sim', (req, res) => {
   const { type, uid = 'tester', name = 'Tester', text = '', count = 10, coins = 1 } = req.query;
