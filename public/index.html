@@ -5,13 +5,16 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden}
 canvas{position:absolute;left:50%;top:0;height:100vh;aspect-ratio:1080/1920;transform:translateX(-50%)}
 body.transparent{background:transparent}
 </style></head>
-<body><canvas id="c" width="1080" height="1920"></canvas>
+<body><script src="audio.js"></script>
+<canvas id="c" width="1080" height="1920"></canvas>
 <script>
 const cv = document.getElementById('c'), g = cv.getContext('2d');
 const UNCLAIMED = '#e3d3a2', INK = '#3a1a14', RED = '#c62828';
 const MX = 20, MY = 345, MS = 1.04;               // map placement on canvas
 let map, paths = [], allPath, borderPath, mapCv, mapG, S = null, flash = [], fxs = [], bannerQ = [], banner = null, imgs = {};
-let prevOwn = null, shake = 0;
+let prevOwn = null, shake = 0, prevLeft = null, leader = null, lastLead = 0;
+const NAMES = {"AL": "Alabama", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware", "DC": "District Of Columbia", "FL": "Florida", "GA": "Georgia", "ID": "Idaho", "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas", "KY": "Kentucky", "LA": "Louisiana", "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota", "MS": "Mississippi", "MO": "Missouri", "MT": "Montana", "NE": "Nebraska", "NV": "Nevada", "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico", "NY": "New York", "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma", "OR": "Oregon", "PA": "Pennsylvania", "RI": "Rhode Island", "SC": "South Carolina", "SD": "South Dakota", "TN": "Tennessee", "TX": "Texas", "UT": "Utah", "VT": "Vermont", "VA": "Virginia", "WA": "Washington", "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming"};
+const addEvt = () => {};
 
 fetch('map.json').then(r => r.json()).then(m => {
   map = m; paths = m.counties.map(c => new Path2D(c.d));
@@ -24,10 +27,48 @@ function connect() {
   ws.onmessage = e => onState(JSON.parse(e.data));
   ws.onclose = () => setTimeout(connect, 1500);
 }
+
+function jetBombTimes(f) {                         // mirrors drawJetFx timing
+  const dist = f.from ? Math.hypot(f.x - f.from[0], f.y - f.from[1]) : 310, L0 = Math.min(dist, 320);
+  return [0, 1, 2, 3, 4].map(i => 1.5 * ((L0 - 70 + i * 35) / (L0 + 140)));
+}
+function strikeSound(f) {
+  const name = A.clean(f.name);
+  if (f.k === 'nuke') { A.fx.siren(); A.fx.missile(); A.fx.boom(1.3); A.say(`Nuclear launch detected! ${name} launched a nuke!`, 3); }
+  else { A.fx.jet(); jetBombTimes(f).forEach(t => A.fx.bomb(t)); A.say(`Air strike incoming from ${name}`, 2); }
+}
+function bannerSound(b) {
+  const t = b.title.toLowerCase();
+  if (b.kind === 'out') { A.fx.out(); A.say(`${t} ${b.sub}`, 3); }
+  else if (b.kind === 'back') { A.fx.back(); A.say(t.replace('is back!', 'is back in the fight!'), 3); }
+  else if (b.kind === 'win') { A.fx.win(); A.say(`${t} ${b.sub}`, 4); }
+}
+function stateSounds(s, caps) {
+  if (caps) A.fx.tick(caps);
+  (s.ev || []).forEach(e => { if (e.k === 'join') { A.fx.join(); if (e.first) A.say(`${NAMES[e.a]} enters the war!`, 1); } });
+  s.fx.forEach(strikeSound);
+  if (prevLeft !== null) {
+    if (s.left > prevLeft + 20) { A.fx.horn(); A.say('New round! Comment your state to join the war!', 3); leader = null; }
+    if (s.phase === 'play') {
+      [[60, 'One minute remaining'], [30, 'Thirty seconds remaining'], [10, 'Ten seconds!']].forEach(([t, txt]) => { if (prevLeft > t && s.left <= t) A.say(txt, 3); });
+      if (s.left <= 10 && s.left > 0 && s.left !== prevLeft) A.fx.beep();
+      if (s.left === 0 && prevLeft > 0) A.fx.beep(520, .9);
+    }
+  }
+  prevLeft = s.left;
+  const act = s.teams.filter(t => t.pl > 0 && !t.el).sort((a, b) => b.land - a.land);
+  if (s.phase === 'play' && act.length >= 2) {
+    const top = act[0], margin = top.land - act[1].land, now = performance.now();
+    if (leader === null) leader = top.a;
+    else if (top.a !== leader && margin >= 6 && now - lastLead > 20000) { leader = top.a; lastLead = now; A.fx.lead(); A.say(`${NAMES[top.a]} takes the lead!`, 2); }
+  }
+}
+
 function onState(s) {
   const now = performance.now();
   if (prevOwn) for (let i = 0; i < s.own.length; i++) if (s.own[i] !== prevOwn[i]) { if (flash.length < 600) flash.push({ i, t: now }); if (act.length < 500) act.push({ x: map.counties[i].cx, y: map.counties[i].cy, t: now }); }
-  prevOwn = s.own; S = s;
+  let caps = 0; if (prevOwn) for (let i = 0; i < s.own.length; i++) if (s.own[i] !== prevOwn[i]) caps++;
+  prevOwn = s.own; S = s; stateSounds(s, caps);
   s.banners.forEach(b => bannerQ.push(b));
   s.fx.forEach(f => { fxs.push({ ...f, t: now, dur: f.k === 'nuke' ? 4400 : 3000, seed: (Math.random() * 1e9) | 0 }); for (let q = 0; q < 25; q++) act.push({ x: f.x, y: f.y, t: now }); });
   renderMap();
@@ -282,7 +323,7 @@ function frame(now) {
   g.restore();
 
   // banner (over the zoom view)
-  if (!banner && bannerQ.length) banner = { ...bannerQ.shift(), t: now };
+  if (!banner && bannerQ.length) { banner = { ...bannerQ.shift(), t: now }; bannerSound(banner); }
   if (banner) {
     const a = now - banner.t, dur = banner.kind === 'win' ? 8000 : 3200;
     if (a > dur) banner = null; else {
@@ -302,6 +343,7 @@ function frame(now) {
   stroked(S.phase === 'over' ? 'NEW ROUND SOON' : `⏱ ${m}:${s} · MOST LAND WINS`, 540, 1028, 34, '#fff', '#000', 4);
 
   now0 = now; drawMini(v);
+  if (A.blocked()) { g.fillStyle = 'rgba(0,0,0,.65)'; rr(700, 18, 360, 40, 20); g.fill(); g.fillStyle = '#fff'; g.font = 'bold 22px sans-serif'; g.textAlign = 'center'; g.fillText('🔇 click page to enable sound', 880, 46); }
 
   // wins today
   g.fillStyle = 'rgba(40,28,22,.92)'; rr(670, 1060, 396, 190, 16); g.fill();

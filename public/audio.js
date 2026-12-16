@@ -1,0 +1,98 @@
+// Sound effects (synthesized, no files) + announcer. Options in the page URL:
+//   ?vol=0.8   ?sound=0 (mute all)   ?announcer=0   ?tts=server|browser|auto
+(function () {
+  const q = new URLSearchParams(location.search);
+  const O = { vol: +(q.get('vol') || .8), muted: q.get('sound') === '0', ann: q.get('announcer') !== '0', tts: q.get('tts') || 'auto' };
+  let ctx, sfx, annIn, master, noise, annBusy = false;
+
+  function use(c, dest) {            // dest = where everything is routed (also used by the offline test)
+    ctx = c; master = dest;
+    sfx = c.createGain(); sfx.connect(dest);
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 280;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3800;
+    const g = c.createGain(); g.gain.value = 1.3; annIn = hp; hp.connect(lp); lp.connect(g); g.connect(dest);
+    noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+    const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  function init() {
+    const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
+    const c = new C(), comp = c.createDynamicsCompressor(), m = c.createGain();
+    m.gain.value = O.vol; m.connect(comp); comp.connect(c.destination); use(c, m);
+    const go = () => { if (ctx.state !== 'running') ctx.resume(); };
+    ['click', 'keydown', 'touchstart'].forEach(e => addEventListener(e, go, { once: false }));
+    addEventListener('keydown', e => { if (e.key === 'm' || e.key === 'M') { O.muted = !O.muted; master.gain.value = O.muted ? 0 : O.vol; } });
+    if (O.muted) m.gain.value = 0;
+  }
+
+  const env = (g, t, a, d, v) => { g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(v, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + d); };
+  function osc(type, f0, f1, dur, vol, delay = 0, filt = null) {
+    const t = ctx.currentTime + delay, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    env(g, t, Math.min(.02, dur / 4), dur, vol); o.connect(g);
+    let end = g; if (filt) { const f = ctx.createBiquadFilter(); f.type = filt[0]; f.frequency.value = filt[1]; g.connect(f); end = f; }
+    end.connect(sfx); o.start(t); o.stop(t + dur + .05);
+  }
+  function nz(dur, vol, type, f0, f1, delay = 0, Q = 1) {
+    const t = ctx.currentTime + delay, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = noise; s.loop = true; f.type = type; f.Q.value = Q;
+    f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    env(g, t, Math.min(.03, dur / 4), dur, vol); s.connect(f); f.connect(g); g.connect(sfx); s.start(t); s.stop(t + dur + .05);
+  }
+  const ok = fn => (...a) => { try { if (ctx && !O.muted) fn(...a); } catch (e) { console.warn('sfx', e); } };
+
+  const fx = {
+    pop: ok(() => osc('sine', 520, 900, .09, .12)),
+    join: ok(() => { osc('triangle', 330, 660, .14, .14); osc('triangle', 660, 990, .12, .1, .08); }),
+    tick: ok(n => nz(.05, Math.min(.12, .025 + n * .004), 'highpass', 3500 + Math.random() * 1500, 3000)),
+    jet: ok((d = 0) => { nz(.8, .8, 'bandpass', 400, 2600, d, 2); nz(.8, .75, 'bandpass', 2600, 300, d + .7, 2); osc('sawtooth', 150, 320, .9, .1, d, ['lowpass', 1200]); }),
+    bomb: ok((d = 0) => { osc('sine', 130, 35, .45, .5, d); nz(.5, .35, 'lowpass', 900, 80, d); }),
+    siren: ok((d = 0) => { for (let i = 0; i < 6; i++) osc('square', i % 2 ? 900 : 650, i % 2 ? 900 : 650, .2, .1, d + i * .2, ['lowpass', 2200]); }),
+    missile: ok((d = 0) => { osc('sawtooth', 2200, 500, 1.3, .12, d, ['bandpass', 1500]); nz(1.3, .3, 'bandpass', 900, 2500, d, 3); nz(1.3, .4, 'lowpass', 320, 200, d); }),
+    boom: ok((d = 0) => { osc('sine', 75, 22, 3.2, .55, d); osc('sine', 130, 40, 1.2, .3, d); nz(3, .45, 'lowpass', 1400, 60, d); nz(.18, .4, 'highpass', 1500, 800, d); osc('sawtooth', 45, 28, 3.6, .12, d, ['lowpass', 140]); }),
+    out: ok(() => { osc('sawtooth', 330, 70, 1, .2, 0, ['lowpass', 900]); osc('sine', 90, 40, .8, .35, .15); }),
+    back: ok(() => [392, 523, 659, 784].forEach((f, i) => osc('triangle', f, f, .22, .18, i * .09))),
+    win: ok(() => { [523, 659, 784].forEach(f => osc('sawtooth', f, f, .35, .1, 0, ['lowpass', 2600]));
+      [523, 659, 784, 1047].forEach(f => osc('sawtooth', f, f, 1.2, .1, .4, ['lowpass', 2600])); }),
+    beep: ok((f = 880, d = .12) => osc('square', f, f, d, .1, 0, ['lowpass', 3000])),
+    horn: ok(() => { osc('sawtooth', 196, 233, .9, .2, 0, ['lowpass', 1200]); osc('sawtooth', 294, 349, .9, .15, 0, ['lowpass', 1200]); }),
+    lead: ok(() => osc('triangle', 523, 784, .25, .15)),
+  };
+
+  // ---------- announcer ----------
+  const queue = [];
+  const clean = n => String(n || '').replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 16) || 'a viewer';
+  function duck(on) { if (sfx) sfx.gain.setTargetAtTime(on ? .45 : 1, ctx.currentTime, .1); }
+  async function speakServer(text) {
+    const r = await fetch('/tts?text=' + encodeURIComponent(text)); const buf = await ctx.decodeAudioData(await r.arrayBuffer());
+    return new Promise(res => { const s = ctx.createBufferSource(); s.buffer = buf; s.connect(annIn); s.onended = res; s.start(); setTimeout(res, 12000); });
+  }
+  function browserVoice() {
+    if (!('speechSynthesis' in window)) return null;
+    const v = speechSynthesis.getVoices().filter(x => /^en/i.test(x.lang)); if (!v.length) return null;
+    return v.find(x => /male|david|daniel|alex|guy|mark/i.test(x.name)) || v[0];
+  }
+  function speakBrowser(text, voice) {
+    return new Promise(res => { const u = new SpeechSynthesisUtterance(text); u.voice = voice; u.rate = 1.05; u.pitch = .75; u.volume = Math.min(1, O.vol + .2);
+      u.onend = u.onerror = res; speechSynthesis.speak(u); setTimeout(res, 12000); });
+  }
+  async function speak(text) {
+    const bv = O.tts === 'server' ? null : browserVoice();
+    if (bv && O.tts !== 'server') return speakBrowser(text, bv);
+    return speakServer(text);
+  }
+  function next() {
+    if (annBusy || !queue.length || !ctx) return;
+    const { text } = queue.shift(); annBusy = true; duck(true);
+    speak(text).catch(() => {}).then(() => { annBusy = false; duck(false); setTimeout(next, 120); });
+  }
+  function say(text, pri = 1) {
+    if (!ctx || O.muted || !O.ann || ctx.state !== 'running') return;
+    if (annBusy && pri <= 1) return;
+    queue.push({ text, pri }); queue.sort((a, b) => b.pri - a.pri);
+    while (queue.length > 3) queue.pop();
+    next();
+  }
+
+  window.A = { fx, say, clean, use, init, O, blocked: () => !ctx || ctx.state !== 'running' };
+  init();
+})();

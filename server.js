@@ -3,6 +3,7 @@ import { WebSocketServer } from 'ws';
 import fs from 'fs';
 import http from 'http';
 import { Game } from './game.js';
+import { tts } from './tts.js';
 
 const args = process.argv.slice(2);
 const flag = k => args.find(a => a.startsWith(`--${k}`));
@@ -24,6 +25,10 @@ app.get('/api/sim', (req, res) => {
   if (type === 'like') game.like(uid, name, null, +count);
   if (type === 'gift') game.gift(uid, name, null, +coins, 'sim');
   res.json({ ok: true });
+});
+app.get('/tts', (req, res) => {
+  try { res.type('audio/wav').set('Cache-Control', 'max-age=86400').send(tts(String(req.query.text || ''))); }
+  catch (e) { res.status(500).end(); }
 });
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });

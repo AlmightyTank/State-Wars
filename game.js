@@ -16,7 +16,7 @@ export class Game {
     this.statsFile = new URL('./stats.json', import.meta.url);
     try { this.stats = JSON.parse(fs.readFileSync(this.statsFile)); } catch { this.stats = { wins: {}, hall: {} }; }
     this.players = new Map();
-    this.banners = []; this.fx = [];
+    this.banners = []; this.fx = []; this.events = [];
     this.resetRound();
   }
 
@@ -57,7 +57,7 @@ export class Game {
     const p = this.player(uid, name, pic);
     const ti = this.abbrIdx[a], t = this.teams[ti];
     if (p.team === null) {
-      p.team = ti; t.players++;
+      p.team = ti; t.players++; this.events.push({ k: 'join', a, first: t.players === 1 });
       if (!t.color) t.color = this.pickColor(ti);
       this.addScore(p, 1);
     }
@@ -227,7 +227,7 @@ export class Game {
     const walls = []; for (let i = 0; i < this.n; i++) if (this.wall[i] > now) walls.push(i);
     const msg = { t: 'state', own: Array.from(this.owner), teams, walls, wins, hall,
       left: Math.max(0, Math.round((this.endsAt - now) / 1000)), phase: this.phase, winner: this.winner,
-      players: this.players.size, banners: this.banners.splice(0), fx: this.fx.splice(0) };
+      players: this.players.size, banners: this.banners.splice(0), fx: this.fx.splice(0), ev: this.events.splice(0) };
     return msg;
   }
 }
