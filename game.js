@@ -29,7 +29,7 @@ export class Game {
     this.colorN = 0;
     this.players.clear();
     this.endsAt = Date.now() + this.cfg.roundSeconds * 1000;
-    this.phase = 'play'; this.winner = null;
+    this.phase = 'play'; this.winner = null; this.round = (this.round || 0) + 1;
   }
 
   // ---------- viewer actions ----------
@@ -123,15 +123,18 @@ export class Game {
       const bl = this.borders()[ti];
       target = bl.length ? bl[(Math.random() * bl.length) | 0] : enemies[(Math.random() * enemies.length) | 0];
     }
-    const seen = new Set([target]); const q = [target]; const got = [];
-    while (q.length && got.length < size) {
-      const i = q.shift();
-      if (this.owner[i] !== ti && this.wall[i] < now) got.push(i);
-      for (const j of counties[i].nb) if (!seen.has(j)) { seen.add(j); q.push(j); }
-    }
-    got.forEach(i => this.capture(i, ti));
-    const c = counties[target];
-    this.fx.push({ k: kind, x: c.cx, y: c.cy, n: got.length, from: this.centroid(ti), name: p?.name });
+    const c = counties[target], round = this.round;
+    this.fx.push({ k: kind, x: c.cx, y: c.cy, from: this.centroid(ti), name: p?.name });
+    setTimeout(() => {                       // land the strike when the animation hits
+      if (this.round !== round || this.phase !== 'play') return;
+      const t2 = Date.now(), seen = new Set([target]), q = [target], got = [];
+      while (q.length && got.length < size) {
+        const i = q.shift();
+        if (this.owner[i] !== ti && this.wall[i] < t2) got.push(i);
+        for (const j of counties[i].nb) if (!seen.has(j)) { seen.add(j); q.push(j); }
+      }
+      got.forEach(i => this.capture(i, ti));
+    }, kind === 'nuke' ? 1400 : 900);
   }
   comeback(ti) {
     const t = this.teams[ti], now = Date.now(), { counties } = this.map;

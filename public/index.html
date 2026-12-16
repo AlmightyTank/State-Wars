@@ -29,7 +29,7 @@ function onState(s) {
   if (prevOwn) for (let i = 0; i < s.own.length; i++) if (s.own[i] !== prevOwn[i]) { if (flash.length < 600) flash.push({ i, t: now }); if (act.length < 500) act.push({ x: map.counties[i].cx, y: map.counties[i].cy, t: now }); }
   prevOwn = s.own; S = s;
   s.banners.forEach(b => bannerQ.push(b));
-  s.fx.forEach(f => { fxs.push({ ...f, t: now }); if (f.k === 'nuke') shake = now; for (let q = 0; q < 25; q++) act.push({ x: f.x, y: f.y, t: now }); });
+  s.fx.forEach(f => { fxs.push({ ...f, t: now, dur: f.k === 'nuke' ? 4400 : 3000, seed: (Math.random() * 1e9) | 0 }); for (let q = 0; q < 25; q++) act.push({ x: f.x, y: f.y, t: now }); });
   renderMap();
 }
 function renderMap() {
@@ -79,6 +79,107 @@ function updateCam(now) {
   cam.x = clamp(cam.x, cam.w / 2 - 20, 1000 - cam.w / 2 + 20); cam.y = clamp(cam.y, h / 2 - 20, 620 - h / 2 + 20);
 }
 
+
+// ---------- jet & nuke animations (map units; k = px per unit) ----------
+const ease = q => 1 - (1 - q) * (1 - q);
+function rnd(seed, i) { let t = (seed + Math.imul(i + 1, 374761393)) >>> 0; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+function glow(x, y, r, stops, alpha) {
+  const gr = g.createRadialGradient(x, y, 1, x, y, Math.max(2, r)); stops.forEach(([o, c]) => gr.addColorStop(o, c));
+  g.globalAlpha = alpha; g.fillStyle = gr; g.beginPath(); g.arc(x, y, Math.max(2, r), 0, 7); g.fill(); g.globalAlpha = 1;
+}
+function jetShape(x, y, ang, s) {
+  g.save(); g.translate(x, y); g.rotate(ang); g.scale(s, s);
+  const top = [[.55, 0], [.25, .06], [0, .45], [-.12, .45], [-.05, .07], [-.38, .05], [-.5, .2], [-.58, .2], [-.55, 0]];
+  g.beginPath(); top.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b)));
+  for (let i = top.length - 1; i >= 0; i--) g.lineTo(top[i][0], -top[i][1]);
+  g.closePath(); g.fillStyle = '#cfd8dc'; g.fill(); g.lineWidth = .035; g.strokeStyle = '#263238'; g.stroke();
+  g.fillStyle = '#29b6f6'; g.beginPath(); g.ellipse(.17, 0, .1, .045, 0, 0, 7); g.fill();
+  g.restore();
+}
+function drawJetFx(f, a, k) {
+  const T = 1500, tx = f.x, ty = f.y;
+  let dx = tx - (f.from ? f.from[0] : tx - 300), dy = ty - (f.from ? f.from[1] : ty - 80);
+  const dist = Math.hypot(dx, dy) || 1; dx /= dist; dy /= dist;
+  const L0 = Math.min(dist, 320), L1 = 140, sx = tx - dx * L0, sy = ty - dy * L0;
+  const u = clamp(a / T, 0, 1), px = sx + dx * (L0 + L1) * u, py = sy + dy * (L0 + L1) * u;
+  const fade = a < T ? 1 : Math.max(0, 1 - (a - T) / 700);
+  for (let i = 0; i < 16; i++) {                      // contrail
+    const q = Math.max(0, u - .4 * (1 - i / 16) * (a < T ? 1 : 1)); const cx = sx + dx * (L0 + L1) * q, cy = sy + dy * (L0 + L1) * q;
+    g.globalAlpha = (i / 16) * .6 * fade; g.fillStyle = '#fff'; g.beginPath(); g.arc(cx, cy, (2 + (i / 16) * 3) / k, 0, 7); g.fill();
+  }
+  g.globalAlpha = 1;
+  if (a < T) jetShape(px, py, Math.atan2(dy, dx), 70 / k);
+  for (let i = 0; i < 5; i++) {                      // carpet of bombs
+    const si = L0 - 70 + i * 35, tb = T * (si / (L0 + L1)), e = a - tb;
+    if (e <= 0 || e > 1400) continue;
+    const q = e / 1400, bx = sx + dx * si - dy * (rnd(f.seed, i) - .5) * 30, by = sy + dy * si + dx * (rnd(f.seed, i + 9) - .5) * 30;
+    glow(bx, by - 6 * q, 8 + 18 * ease(Math.min(1, q * 2)), [[0, '#fff'], [.4, '#ffd24a'], [1, 'rgba(255,70,0,0)']], 1 - q);
+    g.globalAlpha = (1 - q) * .8; g.strokeStyle = '#fff'; g.lineWidth = 2 / k; g.beginPath(); g.arc(bx, by, 36 * ease(q), 0, 7); g.stroke();
+    g.globalAlpha = .35 * (1 - q); g.fillStyle = '#555'; g.beginPath(); g.arc(bx, by - 16 * q, 9 + 14 * q, 0, 7); g.fill(); g.globalAlpha = 1;
+  }
+}
+function drawNukeFx(f, a, k) {
+  const T1 = 1300, tx = f.x, ty = f.y, S = f.from || [tx - 320, ty + 160];
+  const dist = Math.hypot(tx - S[0], ty - S[1]), arcH = clamp(dist * .35, 80, 220);
+  const pos = u => [S[0] + (tx - S[0]) * u, S[1] + (ty - S[1]) * u - arcH * 4 * u * (1 - u)];
+  if (a < T1) {
+    const u = a / T1, pulse = 1 + .12 * Math.sin(a / 70);
+    g.strokeStyle = 'rgba(255,40,40,.95)'; g.lineWidth = 3 / k;               // target reticle
+    g.beginPath(); g.arc(tx, ty, 26 * pulse, 0, 7); g.stroke(); g.beginPath(); g.arc(tx, ty, 12, 0, 7); g.stroke();
+    g.beginPath(); g.moveTo(tx - 42, ty); g.lineTo(tx + 42, ty); g.moveTo(tx, ty - 42); g.lineTo(tx, ty + 42); g.stroke();
+    for (let i = 0; i < 16; i++) {                                              // flame trail
+      const [qx, qy] = pos(Math.max(0, u - i * .022));
+      g.globalAlpha = (1 - i / 16) * .85; g.fillStyle = i < 4 ? '#ffe082' : '#ff6a00';
+      g.beginPath(); g.arc(qx, qy, (9 - i * .45) / k * 1.1, 0, 7); g.fill();
+    }
+    g.globalAlpha = 1;
+    const [mx, my] = pos(u), [nx, ny] = pos(Math.min(1, u + .02)), s = 76 / k;
+    g.save(); g.translate(mx, my); g.rotate(Math.atan2(ny - my, nx - mx)); g.scale(s, s);
+    g.fillStyle = '#eceff1'; g.fillRect(-.5, -.08, .8, .16);
+    g.fillStyle = '#ffd24a'; g.fillRect(-.12, -.08, .12, .16);
+    g.fillStyle = '#e53935'; g.beginPath(); g.moveTo(.3, -.08); g.lineTo(.58, 0); g.lineTo(.3, .08); g.fill();
+    g.fillStyle = '#b71c1c'; [-1, 1].forEach(sg => { g.beginPath(); g.moveTo(-.5, sg * .08); g.lineTo(-.64, sg * .22); g.lineTo(-.38, sg * .08); g.fill(); });
+    g.restore();
+    return;
+  }
+  const ts = (a - T1) / 1000, tau = clamp((a - T1) / 2900, 0, 1);
+  glow(tx, ty, 150 * ease(Math.min(1, tau * 1.3)) * .9, [[0, 'rgba(255,255,255,0)'], [.8, 'rgba(255,200,120,.15)'], [1, 'rgba(255,255,255,0)']], 1 - tau);
+  g.globalAlpha = 1 - tau; g.strokeStyle = '#fff'; g.lineWidth = 5 / k; g.beginPath(); g.arc(tx, ty, 150 * ease(Math.min(1, tau * 1.3)), 0, 7); g.stroke();
+  g.strokeStyle = '#ffb040'; g.lineWidth = 3 / k; g.beginPath(); g.arc(tx, ty, 100 * ease(Math.min(1, tau * 1.1)), 0, 7); g.stroke(); g.globalAlpha = 1;
+  glow(tx, ty, 46 * ease(Math.min(1, tau * 2.2)) + 6, [[0, '#fff'], [.3, '#ffd24a'], [.7, '#ff5a00'], [1, 'rgba(120,20,0,0)']], 1 - tau * tau);
+  const rise = 70 * ease(Math.min(1, tau * 1.2)), capY = ty - 20 - rise, capR = 24 * ease(Math.min(1, tau * 1.5)) + 6, al = (1 - tau * tau) * .95;
+  g.fillStyle = `rgba(95,70,60,${al})`; g.beginPath();                                     // stem
+  g.moveTo(tx - 6, ty); g.lineTo(tx + 6, ty); g.lineTo(tx + 12 * (capR / 30), capY + capR * .4); g.lineTo(tx - 12 * (capR / 30), capY + capR * .4); g.fill();
+  [[0, 0, 1, '#ff8a1c'], [-.6, .35, .7, '#c2410c'], [.6, .35, .7, '#c2410c'], [0, -.35, .75, '#5a3322']].forEach(([ox, oy, sc, col]) => {
+    g.globalAlpha = al; g.fillStyle = col; g.beginPath(); g.arc(tx + ox * capR, capY + oy * capR, capR * sc, 0, 7); g.fill();
+  });
+  g.globalAlpha = 1;
+  for (let i = 0; i < 36; i++) {                                                           // debris
+    const ang = rnd(f.seed, i) * 6.283, sp = 90 + rnd(f.seed, i + 50) * 200;
+    const dxp = Math.cos(ang) * sp * ts, dyp = Math.sin(ang) * sp * ts * .8 + 160 * ts * ts - 60 * ts;
+    g.globalAlpha = Math.max(0, 1 - tau); g.fillStyle = rnd(f.seed, i + 99) < .5 ? '#ffb020' : '#3a2a20';
+    g.beginPath(); g.arc(tx + dxp, ty + dyp, (2 + rnd(f.seed, i + 7) * 3) / k, 0, 7); g.fill();
+  }
+  g.globalAlpha = 1;
+}
+function drawFx(f, a, k) { if (f.k === 'nuke') drawNukeFx(f, a, k); else drawJetFx(f, a, k); }
+function drawFxOverlay(now) {
+  // white flash at nuke impact + captions
+  fxs.forEach(f => { const a = now - f.t - 1300; if (f.k === 'nuke' && a > 0 && a < 450) { g.fillStyle = `rgba(255,255,255,${.9 * (1 - a / 450)})`; g.fillRect(ZX, ZY, ZW, ZH); } });
+  let row = 0;
+  fxs.slice().reverse().forEach(f => {
+    const a = now - f.t, nuke = f.k === 'nuke', life = nuke ? 3800 : 2600; if (a > life || row > 1) return;
+    const q = Math.min(1, a / 200) * Math.min(1, (life - a) / 300);
+    const txt = (nuke ? '☢ NUKE LAUNCHED BY ' : '✈ JET STRIKE BY ') + (f.name || 'a viewer').slice(0, 14).toUpperCase();
+    g.save(); g.globalAlpha = q; g.font = '900 30px sans-serif'; const w = g.measureText(txt).width + 44, y = ZY + ZH - 70 - row * 54;
+    g.fillStyle = nuke ? 'rgba(150,10,10,.92)' : 'rgba(30,60,110,.92)'; rr(ZX + ZW / 2 - w / 2, y, w, 44, 22); g.fill();
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(txt, ZX + ZW / 2, y + 32); g.restore(); row++;
+  });
+  fxs.forEach(f => { if (f.k === 'nuke' && now - f.t < 1300 && Math.floor(now / 150) % 2 === 0) {
+    g.save(); g.font = '900 34px Impact, sans-serif'; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = '#000'; g.fillStyle = '#ff3b3b';
+    g.strokeText('⚠ NUCLEAR LAUNCH DETECTED ⚠', ZX + ZW / 2, ZY + 100); g.fillText('⚠ NUCLEAR LAUNCH DETECTED ⚠', ZX + ZW / 2, ZY + 100); g.restore(); } });
+}
+
 function drawZoom(now) {
   const h = cam.w * ZH / ZW, k = ZW / cam.w, x0 = cam.x - cam.w / 2, y0 = cam.y - h / 2;
   g.save(); g.beginPath(); g.rect(ZX, ZY, ZW, ZH); g.clip();
@@ -94,19 +195,7 @@ function drawZoom(now) {
   S.walls.forEach(i => g.stroke(paths[i])); g.setLineDash([]);
   flash.forEach(f => { g.globalAlpha = .85 * (1 - (now - f.t) / 700); g.fillStyle = '#fff'; g.fill(paths[f.i]); });
   g.globalAlpha = 1;
-  fxs.forEach(f => {
-    const a = now - f.t;
-    if (f.from && a < 900) {
-      const q = a / 900, x = f.from[0] + (f.x - f.from[0]) * q, y = f.from[1] + (f.y - f.from[1]) * q;
-      g.font = `${(f.k === 'nuke' ? 46 : 34) / k}px sans-serif`; g.textAlign = 'center'; g.fillText(f.k === 'nuke' ? '🚀' : '✈️', x, y);
-    } else {
-      const q = clamp((a - 900) / 1500, 0, 1), r = (f.k === 'nuke' ? 110 : 40) * Math.sqrt(q) + 5;
-      g.globalAlpha = 1 - q;
-      const gr = g.createRadialGradient(f.x, f.y, 2, f.x, f.y, r);
-      gr.addColorStop(0, '#fff'); gr.addColorStop(.35, '#ffd24a'); gr.addColorStop(1, 'rgba(255,60,0,0)');
-      g.fillStyle = gr; g.beginPath(); g.arc(f.x, f.y, r, 0, 7); g.fill(); g.globalAlpha = 1;
-    }
-  });
+  fxs.forEach(f => drawFx(f, now - f.t, k));
   g.restore();
   // governors in screen space
   g.save(); g.beginPath(); g.rect(ZX, ZY, ZW, ZH); g.clip();
@@ -130,6 +219,7 @@ function drawZoom(now) {
     g.strokeText(fmt(t.troops), x, y + R + 52); g.fillText(fmt(t.troops), x, y + R + 52);
   });
   g.restore();
+  drawFxOverlay(now);
   // frame + label
   g.strokeStyle = '#3b2a1c'; g.lineWidth = 7; g.strokeRect(ZX, ZY, ZW, ZH);
   g.fillStyle = 'rgba(40,28,22,.9)'; rr(ZX + 14, ZY + 14, 190, 40, 10); g.fill();
@@ -139,6 +229,7 @@ function drawZoom(now) {
   return { x0, y0, h };
 }
 
+let now0 = 0;
 function drawMini(v) {
   const PX = 14, PY = 1060, PW = 640, PH = 408, IX = PX + 10, IY = PY + 12, K = 0.62;
   g.fillStyle = '#8fbfae'; rr(PX, PY, PW, PH, 10); g.fill(); g.strokeStyle = '#3b2a1c'; g.lineWidth = 6; g.stroke();
@@ -148,6 +239,13 @@ function drawMini(v) {
     const x = IX + t.pos[0] * K, y = IY + t.pos[1] * K;
     g.fillStyle = t.c || '#999'; g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
     if (t.land >= 60) { g.font = '14px sans-serif'; g.textAlign = 'center'; g.fillText('👑', x, y - 9); }
+  });
+  fxs.forEach(f => {
+    const a = now0 - f.t, nuke = f.k === 'nuke', x = IX + f.x * K, y = IY + f.y * K;
+    if (f.from && a < 1300) { g.save(); g.strokeStyle = nuke ? '#ff3b3b' : '#ffffff'; g.lineWidth = 2; g.setLineDash([4, 4]);
+      g.beginPath(); g.moveTo(IX + f.from[0] * K, IY + f.from[1] * K); g.lineTo(x, y); g.stroke(); g.restore(); }
+    const e = a - (nuke ? 1300 : 700); if (e > 0 && e < 1500) { const q = e / 1500; g.globalAlpha = 1 - q; g.strokeStyle = nuke ? '#ff3b3b' : '#ffd24a'; g.lineWidth = 4;
+      g.beginPath(); g.arc(x, y, (nuke ? 46 : 20) * ease(q) + 4, 0, 7); g.stroke(); g.globalAlpha = 1; }
   });
   g.save(); g.strokeStyle = '#e53935'; g.lineWidth = 3; g.setLineDash([8, 5]);
   g.strokeRect(IX + v.x0 * K, IY + v.y0 * K, cam.w * K, v.h * K); g.restore();
@@ -176,7 +274,7 @@ function frame(now) {
   g.fillText('♥ = 1 TROOP  ·  100 = JET  ·  5K = NUKE', 540, 300);
   if (!S) { g.fillStyle = INK; g.font = '40px sans-serif'; g.textAlign = 'center'; g.fillText('connecting…', 540, 700); return; }
 
-  flash = flash.filter(f => now - f.t < 700); fxs = fxs.filter(f => now - f.t < 2600);
+  flash = flash.filter(f => now - f.t < 700); fxs = fxs.filter(f => now - f.t < f.dur); fxs.forEach(f => { if (f.k === 'nuke' && !f.hit && now - f.t >= 1300) { f.hit = true; shake = now; } });
   updateCam(now);
   const sx = (now - shake < 500) ? (Math.random() - .5) * 14 * (1 - (now - shake) / 500) : 0;
   g.save(); g.translate(sx, sx ? (Math.random() - .5) * 14 : 0);
@@ -203,7 +301,7 @@ function frame(now) {
   g.fillStyle = 'rgba(40,28,22,.95)'; rr(250, 984, 580, 62, 31); g.fill();
   stroked(S.phase === 'over' ? 'NEW ROUND SOON' : `⏱ ${m}:${s} · MOST LAND WINS`, 540, 1028, 34, '#fff', '#000', 4);
 
-  drawMini(v);
+  now0 = now; drawMini(v);
 
   // wins today
   g.fillStyle = 'rgba(40,28,22,.92)'; rr(670, 1060, 396, 190, 16); g.fill();
