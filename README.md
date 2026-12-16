@@ -37,12 +37,16 @@ Everything is synthesized, no sound files needed. Options go on the page URL, e.
 In OBS/LIVE Studio browser sources sound plays by itself. In a normal Chrome tab click the page once to enable it.
 Announcer calls: joins, jet/nuke launches, eliminations, comebacks, lead changes, time warnings, round start and winner.
 
-## ElevenLabs announcer voice (optional)
-1. Make an ElevenLabs account and copy your API key (Profile > API Keys)
-2. Copy `.env.example` to `.env` and paste the key after `ELEVENLABS_API_KEY=`
-3. Run `npm run voices` once. It pre-generates every fixed line (about 700 characters) and caches the audio in `voice-cache/`
-4. Start with `npm run demo` or `npm start` (these read `.env`)
-Lines are built from clips ("Texas" + "is out! Eliminated by" + "Oklahoma"), so live play reuses the cache and costs almost nothing.
-`ELEVENLABS_MAX_CHARS` stops new API calls past that many characters per month; the robot voice covers the rest.
-If the key is missing, wrong or out of credits, the game falls back to the robot voice automatically.
-`ELEVENLABS_VOICE_ID` picks the voice (use a premade voice; library voices can need a paid plan).
+## Announcer voice
+`TTS_PROVIDER` in `.env` picks the voice: `auto` (default: local Kokoro, then ElevenLabs if a key is set, then robot), `kokoro`, `elevenlabs` or `robot`.
+Every line is built from short clips ("Texas" + "is out! Eliminated by" + "Oklahoma") and cached in `voice-cache/`, so each one is only made once.
+Run `npm run voices` once to pre-make all fixed lines.
+
+### Local voice: Kokoro (free, runs on your PC, Apache-2.0 so fine for monetized streams)
+1. `npm install`
+2. `npm run voices` (first run downloads a ~90 MB model, then makes the clips on your CPU)
+3. Pick a voice with `KOKORO_VOICE=` in `.env`. Male: am_michael (default), am_fenrir, am_adam, am_eric, am_onyx, am_liam, am_puck, bm_george, bm_fable, bm_daniel, bm_lewis. Female: af_heart, af_bella, af_nicole, af_sarah, af_kore, af_nova, af_river, af_sky, af_alloy, af_aoede, af_jessica, bf_emma, bf_isabella, bf_alice, bf_lily
+4. Changed the voice? Run `npm run voices` again (each voice has its own cache)
+
+### ElevenLabs (optional)
+Set `TTS_PROVIDER=elevenlabs` and `ELEVENLABS_API_KEY=` in `.env`, then `npm run voices`. The free plan is non-commercial. `ELEVENLABS_MAX_CHARS` caps monthly usage.

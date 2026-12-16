@@ -173,6 +173,18 @@ export class Game {
     return [b.cx, b.cy];
   }
 
+  // Prefer targets surrounded by our own land, so territory grows as solid blocks instead of confetti
+  pickTarget(list, ti, now) {
+    const { counties } = this.map; let best = -1, bc = -1;
+    for (let k = 0; k < 5; k++) {
+      const j = list[(Math.random() * list.length) | 0];
+      if (this.owner[j] === ti || this.wall[j] >= now) continue;
+      let c = 0; for (const q of counties[j].nb) if (this.owner[q] === ti) c++;
+      if (c > bc) { bc = c; best = j; }
+    }
+    return best;
+  }
+
   tick() {
     const now = Date.now();
     if (this.phase === 'over') {
@@ -184,9 +196,9 @@ export class Game {
       if (t.players === 0 || t.elim) return;
       let a = 0;
       while (t.troops >= this.cfg.attackCost && a < this.cfg.maxAttacksPerTick && L[ti].length) {
-        const j = L[ti][(Math.random() * L[ti].length) | 0];
-        if (this.owner[j] !== ti && this.wall[j] < now) { this.capture(j, ti); t.troops -= this.cfg.attackCost; a++; }
-        else L[ti].splice(L[ti].indexOf(j), 1);
+        const j = this.pickTarget(L[ti], ti, now);
+        if (j < 0) break;
+        this.capture(j, ti); t.troops -= this.cfg.attackCost; a++;
       }
     });
     // eliminations

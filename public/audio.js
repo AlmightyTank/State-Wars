@@ -67,7 +67,7 @@
   async function speakServer(parts) {            // each part is a cached clip; played back-to-back
     const clips = await Promise.all(parts.map(async p => {
       const r = await fetch('/tts?voice=' + encodeURIComponent(O.voice) + '&text=' + encodeURIComponent(p));
-      return { buf: await ctx.decodeAudioData(await r.arrayBuffer()), eleven: r.headers.get('X-Voice') === 'eleven' };
+      return { buf: await ctx.decodeAudioData(await r.arrayBuffer()), eleven: r.headers.get('X-Voice') !== 'robot' };
     }));
     return new Promise(res => {
       let t = ctx.currentTime + .05, last;

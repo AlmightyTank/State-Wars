@@ -30,8 +30,8 @@ app.get('/api/sim', (req, res) => {
 app.get('/tts', async (req, res) => {
   try {
     const r = await speakClip(String(req.query.text || ''), String(req.query.voice || 'commander'));
-    res.type(r.type).set('X-Voice', r.eleven ? 'eleven' : 'robot');
-    if (r.eleven) res.set('Cache-Control', 'max-age=86400');
+    res.type(r.type).set('X-Voice', r.natural ? 'natural' : 'robot');
+    if (r.natural) res.set('Cache-Control', 'max-age=86400');
     res.send(r.buf);
   } catch (e) { res.status(500).end(); }
 });
@@ -44,7 +44,7 @@ setInterval(() => {
   const s = JSON.stringify(game.snapshot());
   wss.clients.forEach(c => c.readyState === 1 && c.send(s));
 }, 400);
-server.listen(PORT, () => console.log(voiceStatus().eleven ? `Announcer: ElevenLabs (${voiceStatus().chars}/${voiceStatus().max} chars used this month)` : 'Announcer: robot voice (set ELEVENLABS_API_KEY for ElevenLabs)') || console.log(`Overlay: http://localhost:${PORT}/   (add as a Browser/Web source, 1080x1920)`));
+server.listen(PORT, () => console.log(`Overlay: http://localhost:${PORT}/   (add as a Browser/Web source, 1080x1920)`));
 
 // ---------- TikTok LIVE ----------
 async function connectTikTok(user) {

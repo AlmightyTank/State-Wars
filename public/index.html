@@ -71,7 +71,7 @@ function onState(s) {
   let caps = 0; if (prevOwn) for (let i = 0; i < s.own.length; i++) if (s.own[i] !== prevOwn[i]) caps++;
   prevOwn = s.own; S = s; stateSounds(s, caps);
   s.banners.forEach(b => bannerQ.push(b));
-  s.fx.forEach(f => { fxs.push({ ...f, t: now, dur: f.k === 'nuke' ? 4400 : 3000, seed: (Math.random() * 1e9) | 0 }); for (let q = 0; q < 25; q++) act.push({ x: f.x, y: f.y, t: now }); });
+  s.fx.forEach(f => { fxs.push({ ...f, t: now, dur: f.k === 'nuke' ? 4400 : 3000, seed: (Math.random() * 1e9) | 0 }); for (let q = 0; q < 70; q++) act.push({ x: f.x, y: f.y, t: now }); });
   renderMap();
 }
 function renderMap() {
@@ -104,23 +104,38 @@ function rr(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
 
 // ---- zoom camera follows the fighting ----
 const ZX = 14, ZY = 330, ZW = 1052, ZH = 640;
-let cam = { x: 500, y: 310, w: 520, tx: 500, ty: 310, tw: 520 }, act = [];
+let cam = { x: 500, y: 310, w: 400, tx: 500, ty: 310, tw: 400 }, act = [];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+let hot = null;                                   // current hotspot cell {cx, cy}
 function updateCam(now) {
   act = act.filter(a => now - a.t < 3500);
+  const CELL = 70;
   if (act.length) {
-    let sw = 0, sx = 0, sy = 0;
-    act.forEach(a => { const w = 1.1 - (now - a.t) / 3500; sw += w; sx += a.x * w; sy += a.y * w; });
-    const mx = sx / sw, my = sy / sw; let v = 0;
-    act.forEach(a => { v += (a.x - mx) ** 2 + (a.y - my) ** 2; });
-    cam.tx = mx; cam.ty = my; cam.tw = clamp(Math.sqrt(v / act.length) * 2.6 + 220, 300, 540);
+    // find the single busiest area (not the average of every fight on the map)
+    const bins = new Map(), wt = a => 1.1 - (now - a.t) / 3500;
+    act.forEach(a => { const k = Math.floor(a.x / CELL) + ',' + Math.floor(a.y / CELL); bins.set(k, (bins.get(k) || 0) + wt(a)); });
+    const score = (cx, cy) => { let s = 0;                       // a cell plus half of each neighbour
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) s += (bins.get((cx + i) + ',' + (cy + j)) || 0) * (i || j ? .5 : 1); return s; };
+    let best = null, bs = -1;
+    bins.forEach((_, k) => { const [cx, cy] = k.split(',').map(Number), s = score(cx, cy); if (s > bs) { bs = s; best = { cx, cy }; } });
+    if (!hot || bs > score(hot.cx, hot.cy) * 1.4) hot = best;    // stay put unless another fight is clearly hotter
+    const hx = (hot.cx + .5) * CELL, hy = (hot.cy + .5) * CELL;
+    const pts = act.filter(a => Math.hypot(a.x - hx, a.y - hy) < 120);
+    if (pts.length) {
+      let sw = 0, sx = 0, sy = 0; pts.forEach(a => { const w = wt(a); sw += w; sx += a.x * w; sy += a.y * w; });
+      const mx = sx / sw, my = sy / sw; let v = 0; pts.forEach(a => { v += (a.x - mx) ** 2 + (a.y - my) ** 2; });
+      cam.tx = mx; cam.ty = my; cam.tw = clamp(Math.sqrt(v / pts.length) * 2.2 + 190, 260, 400);
+    }
+  } else if (S) {                                                // quiet: drift to the biggest state
+    hot = null;
+    const big = S.teams.filter(t => t.pos && t.pl > 0).sort((p, q) => q.land - p.land)[0];
+    if (big) { cam.tx = big.pos[0]; cam.ty = big.pos[1]; cam.tw = 380; }
   }
-  cam.x += (cam.tx - cam.x) * .05; cam.y += (cam.ty - cam.y) * .05; cam.w += (cam.tw - cam.w) * .04;
+  cam.x += (cam.tx - cam.x) * .07; cam.y += (cam.ty - cam.y) * .07; cam.w += (cam.tw - cam.w) * .05;
   const h = cam.w * ZH / ZW;
   cam.x = clamp(cam.x, cam.w / 2 - 20, 1000 - cam.w / 2 + 20); cam.y = clamp(cam.y, h / 2 - 20, 620 - h / 2 + 20);
 }
-
 
 // ---------- jet & nuke animations (map units; k = px per unit) ----------
 const ease = q => 1 - (1 - q) * (1 - q);
@@ -230,7 +245,7 @@ function drawZoom(now) {
   const M = 70, vis = [];
   map.counties.forEach((c, i) => { if (c.cx > x0 - M && c.cx < x0 + cam.w + M && c.cy > y0 - M && c.cy < y0 + h + M) vis.push(i); });
   vis.forEach(i => { const t = S.teams[S.own[i]]; g.fillStyle = (t && t.pl > 0 && t.c) || UNCLAIMED; g.fill(paths[i]); });
-  g.lineJoin = 'round'; g.strokeStyle = 'rgba(60,30,20,.3)'; g.lineWidth = .3;
+  g.lineJoin = 'round'; g.strokeStyle = 'rgba(60,30,20,.16)'; g.lineWidth = .3;
   vis.forEach(i => g.stroke(paths[i]));
   g.strokeStyle = 'rgba(40,20,14,.95)'; g.lineWidth = 1.1; g.stroke(borderPath);
   g.strokeStyle = '#2f2f2f'; g.lineWidth = 1.3; g.setLineDash([2.2, 1.6]);
@@ -241,18 +256,23 @@ function drawZoom(now) {
   g.restore();
   // governors in screen space
   g.save(); g.beginPath(); g.rect(ZX, ZY, ZW, ZH); g.clip();
-  S.teams.forEach(t => {
-    if (!t.pos || !t.gov || t.land < 1) return;
+  const placed = [], hit = b => placed.some(p => !(b.x2 < p.x1 || b.x1 > p.x2 || b.y2 < p.y1 || b.y1 > p.y2));
+  let nFull = 0, nSmall = 0;
+  S.teams.filter(t => t.pos && t.gov && t.land >= 1).sort((a, b) => b.land - a.land).forEach(t => {
     const x = ZX + (t.pos[0] - x0) * k, y = ZY + (t.pos[1] - y0) * k;
     if (x < ZX - 40 || x > ZX + ZW + 40 || y < ZY - 40 || y > ZY + ZH + 40) return;
-    const R = 24;
+    let R = 24, full = false;
+    const fb = { x1: x - 66, x2: x + 66, y1: y - 56, y2: y + 68 };
+    if (t.land >= 25 && nFull < 9 && !hit(fb)) { placed.push(fb); full = true; nFull++; }
+    else { R = 15; const sb = { x1: x - 18, x2: x + 18, y1: y - 40, y2: y + 18 }; if (nSmall >= 14 || hit(sb)) return; placed.push(sb); nSmall++; }
     g.save(); g.beginPath(); g.arc(x, y, R, 0, 7); g.closePath(); g.fillStyle = t.c || '#999'; g.fill();
-    g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke(); g.clip();
+    g.lineWidth = full ? 4 : 3; g.strokeStyle = '#fff'; g.stroke(); g.clip();
     const im = avatar(t.gov.p);
     if (im) g.drawImage(im, x - R, y - R, R * 2, R * 2);
-    else { g.fillStyle = '#fff'; g.font = 'bold 24px sans-serif'; g.textAlign = 'center'; g.fillText((t.gov.n || '?')[0].toUpperCase(), x, y + 8); }
+    else { g.fillStyle = '#fff'; g.font = `bold ${R}px sans-serif`; g.textAlign = 'center'; g.fillText((t.gov.n || '?')[0].toUpperCase(), x, y + R / 3); }
     g.restore();
-    g.font = '26px sans-serif'; g.textAlign = 'center'; g.fillText('👑', x, y - R - 4);
+    g.font = (full ? 26 : 18) + 'px sans-serif'; g.textAlign = 'center'; g.fillText('👑', x, y - R - 3);
+    if (!full) return;
     const nm = 'GOV. ' + (t.gov.n || '').slice(0, 12); g.font = 'bold 18px sans-serif';
     const tw = g.measureText(nm).width + 14;
     g.fillStyle = '#e8d9a8'; rr(x - tw / 2, y + R + 4, tw, 24, 6); g.fill();
