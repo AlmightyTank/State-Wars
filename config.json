@@ -10,5 +10,6 @@
   "maxAttacksPerTick": 8,
   "comebackCounties": 4,
   "wallSeconds": 15,
-  "winnerScreenSeconds": 9
+  "winnerScreenSeconds": 9,
+  "voteSeconds": 15
 }

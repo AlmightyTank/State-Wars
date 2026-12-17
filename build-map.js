@@ -23,6 +23,8 @@ const counties = keep.map(({ g, i }, n) => {
 // state outlines for crisp borders
 const stateMesh = topojson.mesh(require('us-atlas/states-10m.json'), require('us-atlas/states-10m.json').objects.states,
   (a, b) => a !== b && STATES[String(a.id)] && STATES[String(b.id)]);
-const out = { W, H, counties, border: path(stateMesh) };
-fs.writeFileSync('public/map.json', JSON.stringify(out));
-console.log('counties', counties.length, 'KB', (fs.statSync('public/map.json').size / 1024) | 0);
+const teams = [...new Set(counties.map(c => c.st))].map(a => ({ a, name: Object.values(STATES).find(([x]) => x === a)[1].replace(/\b\w/g, m => m.toUpperCase()) }));
+const out = { id: 'us', title: 'United States', W, H, teams, counties, border: path(stateMesh) };
+fs.mkdirSync('public/maps', { recursive: true });
+fs.writeFileSync('public/maps/us.json', JSON.stringify(out));
+console.log('counties', counties.length, 'KB', (fs.statSync('public/maps/us.json').size / 1024) | 0);

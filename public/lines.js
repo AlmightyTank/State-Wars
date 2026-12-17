@@ -58,7 +58,9 @@ window.LINES = {
   "win": "wins the round!",
   "lead": "takes the lead!",
   "enters": "joins the war!",
-  "newRound": "New round! Comment your state to join the war!",
+  "vote": "Vote for the next map! Comment its name!",
+  "nextMap": "Next map:",
+  "newRound": "New round! Comment your region to join the war!",
   "min1": "One minute remaining",
   "sec30": "Thirty seconds remaining",
   "sec10": "Ten seconds!"

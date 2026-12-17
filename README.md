@@ -50,3 +50,10 @@ Run `npm run voices` once to pre-make all fixed lines.
 
 ### ElevenLabs (optional)
 Set `TTS_PROVIDER=elevenlabs` and `ELEVENLABS_API_KEY=` in `.env`, then `npm run voices`. The free plan is non-commercial. `ELEVENLABS_MAX_CHARS` caps monthly usage.
+
+
+## Maps
+Maps live in `public/maps/`. After each round viewers vote (comment a map name) for the next one; set the first map with `--map=uk` or `START_MAP`.
+Included: United States (counties), United Kingdom, France, Italy, Spain, Canada, Mexico, Germany, Australia, Brazil, Japan, India.
+Rebuild or add maps with `node build-maps.js path/to/ne_10m_admin_1_states_provinces.geojson` (Natural Earth admin-1 data) after adding an entry to `MAPS` in `build-maps.js`. `node build-map.js` rebuilds the US map.
+Run `npm run voices` again after adding maps so the new region names have voice clips.

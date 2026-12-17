@@ -13,10 +13,13 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "d3-delaunay": "^6.0.6",
     "d3-geo": "^3.1.2",
+    "d3-polygon": "^3.0.2",
     "express": "^5.3.0",
     "kokoro-js": "^1.2.1",
     "mespeak": "^2.0.2",
+    "polygon-clipping": "^0.15.7",
     "tiktok-live-connector": "^2.6.0",
     "topojson-client": "^3.1.0",
     "us-atlas": "^3.0.1",

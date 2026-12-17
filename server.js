@@ -13,9 +13,12 @@ const PORT = +(val('port') || process.env.PORT || 3000);
 const USER = (val('user') || process.env.TIKTOK_USER || '').replace('@', '');
 const DEMO = !!flag('demo');
 
-const cfg = JSON.parse(fs.readFileSync(new URL('./config.json', import.meta.url)));
-const map = JSON.parse(fs.readFileSync(new URL('./public/map.json', import.meta.url)));
-const game = new Game(map, cfg);
+const cfg = JSON.parse(fs.readFileSync(val('config') || new URL('./config.json', import.meta.url)));
+const mapDir = new URL('./public/maps/', import.meta.url), mapCache = {};
+const loadMap = id => (mapCache[id] ||= JSON.parse(fs.readFileSync(new URL(`${id}.json`, mapDir))));
+let mapList = []; try { mapList = JSON.parse(fs.readFileSync(new URL('index.json', mapDir))).filter(m => fs.existsSync(new URL(`${m.id}.json`, mapDir))); } catch {}
+const START = val('map') || process.env.START_MAP || cfg.startMap || 'us';
+const game = new Game(loadMap(START), cfg, { list: mapList, load: loadMap });
 
 const app = express();
 app.use(express.static(fileURLToPath(new URL('./public', import.meta.url))));
@@ -75,18 +78,19 @@ async function connectTikTok(user) {
 
 // ---------- Demo bots ----------
 function demo() {
-  const names = [...game.names.map(n => n[0])];
+  const names = () => game.map.teams.map(t => t.name);
   const bots = Array.from({ length: 70 }, (_, i) => ({ id: 'bot' + i, name: 'viewer' + (100 + i) }));
   const stateOf = {};
-  const join = b => { const st = names[(Math.random() * names.length) | 0]; stateOf[b.id] = st; game.comment(b.id, b.name, null, st); };
+  const join = b => { const nl = names(), st = nl[(Math.random() * nl.length) | 0]; stateOf[b.id] = st; game.comment(b.id, b.name, null, st); };
   setInterval(() => {
+    if (game.phase === 'vote') { Object.keys(stateOf).forEach(k => delete stateOf[k]); for (const b of bots) if (Math.random() < 0.12 && game.opts.length) game.comment(b.id, b.name, null, game.opts[(Math.random() * game.opts.length) | 0].words[0]); return; }
     if (game.phase !== 'play') { Object.keys(stateOf).forEach(k => delete stateOf[k]); return; }
     for (const b of bots) {
       if (!stateOf[b.id]) { if (Math.random() < 0.08) join(b); continue; }
       if (Math.random() < 0.5) game.like(b.id, b.name, null, 1 + ((Math.random() * 6) | 0));
     }
     if (Math.random() < 0.05) { const b = bots[(Math.random() * bots.length) | 0]; if (stateOf[b.id]) game.gift(b.id, b.name, null, Math.random() < 0.1 ? 5000 : 100, 'demo'); }
-    if (Math.random() < 0.08) { const b = bots[(Math.random() * bots.length) | 0]; game.comment(b.id + 'x', 'comeback' + b.id, null, names[(Math.random() * names.length) | 0]); }
+    if (Math.random() < 0.08) { const b = bots[(Math.random() * bots.length) | 0]; game.comment(b.id + 'x', 'comeback' + b.id, null, names()[(Math.random() * names().length) | 0]); }
   }, 500);
 }
 if (DEMO) { console.log('DEMO MODE: simulated viewers'); demo(); }

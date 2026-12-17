@@ -14,7 +14,8 @@ const UNCLAIMED = '#e3d3a2', INK = '#3a1a14', RED = '#c62828';
 const MX = 20, MY = 345, MS = 1.04;               // map placement on canvas
 let map, paths = [], allPath, borderPath, mapCv, mapG, S = null, flash = [], fxs = [], bannerQ = [], banner = null, imgs = {};
 let prevOwn = null, shake = 0, prevLeft = null, leader = null, lastLead = 0;
-const NAMES = LINES.names, PH = LINES.phrases;
+const NAMES = {}, PH = LINES.phrases;            // NAMES: team code -> name for the current map (filled when a map loads)
+let mapId = null, loadingId = null, prevVote = false;
 const stC = {};                                   // static centre of each state
 let focus = null;                                 // what the announcer is talking about: {x, y, w, label, active, until}
 function teamPos(a) { const t = S && S.teams.find(t => t.a === a); return (t && t.pos) || (stC[a] ? [stC[a].x, stC[a].y] : [500, 310]); }
@@ -23,17 +24,25 @@ const focusEnd = () => { if (focus) { focus.active = false; focus.until = perfor
 const talkAbout = (getPos, w) => ({ start: text => { const [x, y] = getPos(); focusOn(x, y, w)(text); }, end: focusEnd });
 const addEvt = () => {};
 
-fetch('map.json').then(r => r.json()).then(m => {
-  map = m; paths = m.counties.map(c => new Path2D(c.d));
-  allPath = new Path2D(m.counties.map(c => c.d).join('')); borderPath = new Path2D(m.border);
-  m.counties.forEach(c => { const s = (stC[c.st] ||= { x: 0, y: 0, n: 0 }); s.x += c.cx; s.y += c.cy; s.n++; });
-  for (const k in stC) { stC[k].x /= stC[k].n; stC[k].y /= stC[k].n; }
-  mapCv = document.createElement('canvas'); mapCv.width = 1080; mapCv.height = 680; mapG = mapCv.getContext('2d');
-  connect();
-});
+mapCv = document.createElement('canvas'); mapCv.width = 1080; mapCv.height = 680; mapG = mapCv.getContext('2d');
+function loadMap(id) {
+  if (loadingId === id) return; loadingId = id;
+  fetch(`maps/${id}.json`).then(r => r.json()).then(m => {
+    map = m; paths = m.counties.map(c => new Path2D(c.d));
+    allPath = new Path2D(m.counties.map(c => c.d).join('')); borderPath = new Path2D(m.border);
+    for (const k in stC) delete stC[k]; for (const k in NAMES) delete NAMES[k];
+    m.teams.forEach(t => (NAMES[t.a] = t.name));
+    m.counties.forEach(c => { const s = (stC[c.st] ||= { x: 0, y: 0, n: 0 }); s.x += c.cx; s.y += c.cy; s.n++; });
+    for (const k in stC) { stC[k].x /= stC[k].n; stC[k].y /= stC[k].n; }
+    S = null; prevOwn = null; flash = []; act.length = 0; fxs = []; focus = null; leaderI = null; leaderBox = null; leader = null; prevLeft = null;
+    cam.x = cam.tx = 500; cam.y = cam.ty = 310; cam.w = cam.tw = 400;
+    mapId = id; loadingId = null;
+  }).catch(() => { loadingId = null; });
+}
+connect();
 function connect() {
   const ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onmessage = e => onState(JSON.parse(e.data));
+  ws.onmessage = e => { const s = JSON.parse(e.data); if (s.map !== mapId) { loadMap(s.map); return; } onState(s); };
   ws.onclose = () => setTimeout(connect, 1500);
 }
 
@@ -50,12 +59,15 @@ function bannerSound(b) {
   const st = NAMES[b.a] || '', on = talkAbout(() => teamPos(b.a), b.kind === 'win' ? 460 : 340);
   if (b.kind === 'out') { A.fx.out(); A.say([st, PH.out], 3, 'out', on); }
   else if (b.kind === 'back') { A.fx.back(); A.say([st, PH.back], 3, 'back', on); }
+  else if (b.kind === 'map') { A.say([PH.nextMap, b.title], 3, 'map'); }
   else if (b.kind === 'win') { A.fx.win(); A.say([st, PH.win], 4, 'win', on); }
 }
 function stateSounds(s, caps) {
   if (caps) A.fx.tick(caps);
   (s.ev || []).forEach(e => { if (e.k === 'join') { A.fx.join(); if (e.first) A.say([NAMES[e.a], PH.enters], 1, 'join', talkAbout(() => teamPos(e.a), 360)); } });
   s.fx.forEach(strikeSound);
+  if (s.vote && !prevVote) { A.fx.horn(); A.say(PH.vote, 3, 'vote'); }
+  prevVote = !!s.vote;
   if (prevLeft !== null) {
     if (s.left > prevLeft + 20) { A.fx.horn(); A.say(PH.newRound, 3, 'round'); leader = null; }
     if (s.phase === 'play') {
@@ -344,7 +356,7 @@ function frame(now) {
   for (let x = 0; x < 1080; x += 54) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 1920); g.stroke(); }
   for (let y = 0; y < 1920; y += 54) { g.beginPath(); g.moveTo(0, y); g.lineTo(1080, y); g.stroke(); }
   g.strokeStyle = '#8c7a55'; g.lineWidth = 8; g.strokeRect(6, 6, 1068, 1908);
-  stroked('COMMENT YOUR STATE', 540, 132, 96, RED, '#2b0d0a', 14, 'center', 980);
+  stroked(`COMMENT YOUR ${mapId === 'us' ? 'STATE' : 'REGION'}`, 540, 132, 96, RED, '#2b0d0a', 14, 'center', 980);
   stroked('TO JOIN', 540, 232, 96, RED, '#2b0d0a', 14, 'center', 980);
   g.font = '900 34px Impact, sans-serif'; g.textAlign = 'center'; g.fillStyle = '#b0243a';
   g.fillText('♥ = 1 TROOP  ·  100 = JET  ·  5K = NUKE', 540, 300);
@@ -375,7 +387,7 @@ function frame(now) {
   // timer
   const m = Math.floor(S.left / 60), s = String(S.left % 60).padStart(2, '0');
   g.fillStyle = 'rgba(40,28,22,.95)'; rr(250, 984, 580, 62, 31); g.fill();
-  stroked(S.phase === 'over' ? 'NEW ROUND SOON' : `⏱ ${m}:${s} · MOST LAND WINS`, 540, 1028, 34, '#fff', '#000', 4);
+  stroked(S.vote ? `🗳 VOTE NEXT MAP · 0:${String(S.vote.left).padStart(2, '0')}` : S.phase === 'over' ? 'ROUND OVER' : `⏱ ${m}:${s} · MOST LAND WINS`, 540, 1028, 34, '#fff', '#000', 4);
 
   now0 = now; drawMini(v);
   if (A.blocked()) { g.fillStyle = 'rgba(0,0,0,.65)'; rr(700, 18, 360, 40, 20); g.fill(); g.fillStyle = '#fff'; g.font = 'bold 22px sans-serif'; g.textAlign = 'center'; g.fillText('🔇 click page to enable sound', 880, 46); }
@@ -408,10 +420,24 @@ function frame(now) {
   top.forEach((t, k) => row(k < 4 ? 14 : 540, 1536 + (k % 4) * 44, t, maxLand));
   if (!top.length) { g.fillStyle = '#e8d9a8'; g.font = '30px sans-serif'; g.textAlign = 'center'; g.fillText('Waiting for the first state…', 540, 1620); }
 
+  if (S.vote) {
+    g.fillStyle = 'rgba(0,0,0,.72)'; g.fillRect(14, 330, 1052, 640);
+    stroked('🗳 VOTE THE NEXT MAP', 540, 410, 56, '#ffd24a', '#000', 6);
+    g.fillStyle = '#e8d9a8'; g.font = 'bold 30px sans-serif'; g.textAlign = 'center'; g.fillText('Comment the name of the map you want!', 540, 462);
+    const tot = Math.max(1, S.vote.opts.reduce((n, o) => n + o.n, 0));
+    S.vote.opts.forEach((o, k) => {
+      const y = 500 + k * 112;
+      g.fillStyle = 'rgba(40,28,22,.95)'; rr(60, y, 960, 96, 18); g.fill();
+      g.fillStyle = '#ffd24a'; rr(60, y, Math.max(14, 960 * o.n / tot), 96, 18); g.globalAlpha = .35; g.fill(); g.globalAlpha = 1;
+      g.textAlign = 'left'; g.font = '900 52px sans-serif'; g.fillStyle = '#fff'; g.fillText(o.emoji || '🗺', 84, y + 66);
+      g.font = '900 46px sans-serif'; g.fillText(o.title.toUpperCase(), 170, y + 64);
+      g.textAlign = 'right'; g.font = '900 50px sans-serif'; g.fillStyle = '#ffd24a'; g.fillText(o.n, 990, y + 66);
+    });
+  }
   if (S.phase === 'over' && S.winner) { g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(0, 0, 1080, 1920); }
   g.fillStyle = 'rgba(40,28,22,.92)'; rr(14, 1736, 1052, 96, 16); g.fill();
   g.fillStyle = '#e8d9a8'; g.font = 'bold 27px sans-serif'; g.textAlign = 'center';
-  g.fillText('1. Comment your state   2. Tap the screen = troops', 540, 1776);
+  g.fillText(`1. Comment your ${mapId === 'us' ? 'state' : 'region'}   2. Tap the screen = troops`, 540, 1776);
   g.fillText('3. Gifts: 100 coins = JET · 5,000 coins = NUKE', 540, 1814);
 }
 requestAnimationFrame(frame);
