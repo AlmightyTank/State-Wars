@@ -1,6 +1,7 @@
 import fs from 'fs';
 
 // 56 distinct colors: golden-angle hues, cycling saturation/lightness bands (skips the tan of unclaimed land)
+const ZCOL = '#5fc23a';
 const hsl = (h, s, l) => { s /= 100; l /= 100; const k = n => (n + h / 30) % 12, f = n => l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
   return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); };
 const BANDS = [[78, 44], [62, 56], [88, 34], [70, 66]];
@@ -37,6 +38,12 @@ export class Game {
     map.counties.forEach((c, i) => (this.owner[i] = this.abbrIdx[c.st]));
     this.teams = this.abbrs.map(a => ({ a, troops: 0, players: 0, color: null, elim: false, by: null, backAt: 0 }));
     this.colorN = 0;
+    this.outbreak = this.cfg.mode === 'outbreak'; this.Z = -1; this.zAcc = 0; this.zStart = 0; this.zOn = false; this.verdict = null;
+    if (this.outbreak) {
+      this.Z = this.teams.length; this.nameOfA.ZOM = 'Zombies';
+      this.teams.push({ a: 'ZOM', troops: 0, players: 0, color: ZCOL, elim: false, by: null, backAt: 0, zombie: true });
+      this.zStart = Date.now() + (this.cfg.zombieDelaySeconds ?? 20) * 1000;
+    }
     this.players.clear();
     this.endsAt = Date.now() + this.cfg.roundSeconds * 1000;
     this.phase = 'play'; this.winner = null; this.round = (this.round || 0) + 1;
@@ -114,6 +121,12 @@ export class Game {
     }
     return L;
   }
+  // outbreak: teams only cure zombies / take unclaimed land, never each other's
+  takeable(i, ti, now) {
+    const o = this.owner[i]; if (o === ti || this.wall[i] >= now) return false;
+    if (!this.outbreak) return true;
+    return o === this.Z || this.teams[o].players === 0;
+  }
   capture(j, ti) {
     const prev = this.owner[j]; if (prev === ti) return;
     this.owner[j] = ti; this.teams[prev].by = this.teams[ti].a;
@@ -123,9 +136,13 @@ export class Game {
     const land = new Map(); // count by owner for picking target
     let target = -1;
     const enemies = [];
-    for (let i = 0; i < this.n; i++) if (this.owner[i] !== ti && this.wall[i] < now) enemies.push(i);
+    for (let i = 0; i < this.n; i++) if (this.takeable(i, ti, now)) enemies.push(i);
     if (!enemies.length) return;
-    if (kind === 'nuke') { // aim at the biggest rival
+    const zs = this.outbreak ? enemies.filter(i => this.owner[i] === this.Z) : [];
+    if (this.outbreak && zs.length) {          // purge the horde: jets hit the front line, nukes hit the middle of it
+      if (kind === 'nuke') target = zs[(Math.random() * zs.length) | 0];
+      else { const bl = this.borders()[ti].filter(i => this.owner[i] === this.Z); target = bl.length ? bl[(Math.random() * bl.length) | 0] : zs[(Math.random() * zs.length) | 0]; }
+    } else if (kind === 'nuke') { // aim at the biggest rival
       const cnt = new Array(this.teams.length).fill(0);
       for (let i = 0; i < this.n; i++) cnt[this.owner[i]]++;
       let best = -1, bv = 0;
@@ -143,7 +160,7 @@ export class Game {
       const t2 = Date.now(), seen = new Set([target]), q = [target], got = [];
       while (q.length && got.length < size) {
         const i = q.shift();
-        if (this.owner[i] !== ti && this.wall[i] < t2) got.push(i);
+        if (this.takeable(i, ti, t2)) got.push(i);
         for (const j of counties[i].nb) if (!seen.has(j)) { seen.add(j); q.push(j); }
       }
       got.forEach(i => this.capture(i, ti));
@@ -175,7 +192,7 @@ export class Game {
     const nbc = new Set();
     for (let i = 0; i < this.n; i++) if (this.owner[i] === ti)
       for (const j of counties[i].nb) { const o = this.teams[this.owner[j]]; if (o && o.color && this.owner[j] !== ti) nbc.add(o.color); }
-    let free = PALETTE.filter(c => !used.has(c)); if (!free.length) free = PALETTE;
+    let free = PALETTE.filter(c => !used.has(c) && (!this.outbreak || cdist(c, ZCOL) > 110)); if (!free.length) free = PALETTE;
     let best = free[0], bs = -1;
     for (const c of free) { let m = 1e9; for (const n of nbc) m = Math.min(m, cdist(c, n)); if (m > bs + 1e-9 || (Math.abs(m - bs) < 1e-9 && Math.random() < .5)) { bs = m; best = c; } }
     return best;
@@ -199,6 +216,7 @@ export class Game {
       const j = list[(Math.random() * list.length) | 0];
       if (this.owner[j] === ti || this.wall[j] >= now) continue;
       let c = 0; for (const q of counties[j].nb) if (this.owner[q] === ti) c++;
+      if (this.outbreak && ti !== this.Z && this.owner[j] === this.Z) c += 2;
       if (c > bc) { bc = c; best = j; }
     }
     return best;
@@ -209,6 +227,10 @@ export class Game {
     if (this.phase === 'over') { if (now > this.overUntil) this.startVote(); return; }
     if (this.phase === 'vote') { if (now > this.voteUntil) this.endVote(); return; }
     const L = this.borders();
+    if (this.outbreak) {
+      for (let ti = 0; ti < L.length; ti++) if (ti !== this.Z) L[ti] = L[ti].filter(j => this.takeable(j, ti, now));
+      this.spreadZombies(L, now);
+    }
     this.teams.forEach((t, ti) => {
       if (t.players === 0 || t.elim) return;
       let a = 0;
@@ -225,13 +247,49 @@ export class Game {
     this.teams.forEach((t, ti) => {
       if (t.players > 0 && !t.elim && land[ti] === 0) {
         t.elim = true; t.troops = 0; t.backAt = now + 4000;
-        this.banner(`${this.nm(t.a)} IS OUT!`, `eliminated by ${this.nm(t.by || '??')}`, 'out', { a: t.a, by: t.by });
+        this.banner(this.outbreak ? `${this.nm(t.a)} HAS FALLEN!` : `${this.nm(t.a)} IS OUT!`, this.outbreak ? 'overrun by zombies' : `eliminated by ${this.nm(t.by || '??')}`, 'out', { a: t.a, by: t.by });
       }
     });
     this.land = land;
+    if (this.outbreak && this.zOn && land[this.Z] >= this.n * 0.97) { this.finish(land); return; }
     if (now >= this.endsAt) this.finish(land);
   }
+  spawnZero(now, title, sub) {
+    const seeds = Math.max(2, Math.round(3 * Math.min(1, this.k * 3))), pool = []; let first = null;
+    for (let i = 0; i < this.n; i++) if (this.wall[i] < now && this.owner[i] !== this.Z) pool.push(i);
+    for (let s = 0; s < seeds && pool.length; s++) {
+      const st = pool[(Math.random() * pool.length) | 0], seen = new Set([st]), q = [st]; let got = 0;
+      while (q.length && got < 4) { const i = q.shift(); this.capture(i, this.Z); got++; for (const j of this.map.counties[i].nb) if (!seen.has(j)) { seen.add(j); q.push(j); } }
+      if (!first) first = this.map.counties[st];
+    }
+    this.banner(title, sub, 'outbreak', first ? { x: first.cx, y: first.cy } : {});
+  }
+  spreadZombies(L, now) {
+    if (!this.zOn) {
+      if (now < this.zStart) return;
+      this.zOn = true; this.spawnZero(now, 'OUTBREAK!', 'Zombies are spreading — defend your land!'); this.zNext = now + 20000;
+      return;
+    }
+    if (now > this.zNext && (this.land ? this.land[this.Z] : 0) < this.n * 0.012) {   // wiped out? a new outbreak starts
+      this.spawnZero(now, 'NEW OUTBREAK!', 'The horde is back!'); this.zNext = now + 20000;
+      return;
+    }
+    const progress = Math.min(1, 1 - (this.endsAt - now) / (this.cfg.roundSeconds * 1000));
+    this.zAcc += Math.max(0.25, (this.cfg.zombieRate ?? 1.2) * this.k) * (1 + 2 * progress);
+    const defCost = Math.max(0.3, this.cfg.attackCost * Math.min(1, this.k * 1.5) * 0.6);
+    let guard = 0;
+    while (this.zAcc >= 1 && guard++ < 60) {
+      this.zAcc -= 1;
+      let j = -1;
+      if (Math.random() < 0.04) { j = (Math.random() * this.n) | 0; if (this.owner[j] === this.Z || this.wall[j] >= now) continue; }  // a zombie jumps ahead
+      else { const list = L[this.Z]; if (!list.length) break; j = this.pickTarget(list, this.Z, now); if (j < 0) continue; }
+      const o = this.owner[j], t = this.teams[o];
+      if (t && t.players > 0 && !t.elim && t.troops >= defCost) { t.troops -= defCost; continue; }   // hearts hold the line
+      this.capture(j, this.Z);
+    }
+  }
   finish(land) {
+    if (this.outbreak) return this.finishOutbreak(land);
     let best = -1;
     land.forEach((v, ti) => { if (this.teams[ti].players > 0 && (best < 0 || v > land[best])) best = ti; });
     this.phase = 'over'; this.overUntil = Date.now() + this.cfg.winnerScreenSeconds * 1000;
@@ -240,6 +298,19 @@ export class Game {
       const wk = this.mapId + ':' + a; this.stats.wins[wk] = (this.stats.wins[wk] || 0) + 1;
       this.banner(`${this.nm(a)} WINS!`, `${land[best]} areas conquered`, 'win', { a });
     } else this.winner = null;
+    try { fs.writeFileSync(this.statsFile, JSON.stringify(this.stats)); } catch {}
+  }
+
+  finishOutbreak(land) {
+    let best = -1;
+    land.forEach((v, ti) => { if (ti !== this.Z && this.teams[ti].players > 0 && (best < 0 || v > land[best])) best = ti; });
+    const pct = Math.round(100 * land[this.Z] / this.n);
+    this.phase = 'over'; this.overUntil = Date.now() + this.cfg.winnerScreenSeconds * 1000; this.winner = null;
+    if (land[this.Z] < this.n * 0.5) {
+      this.verdict = 'humanity';
+      if (best >= 0) { const a = this.teams[best].a; this.winner = a; const wk = this.mapId + ':' + a; this.stats.wins[wk] = (this.stats.wins[wk] || 0) + 1; }
+      this.banner('HUMANITY SURVIVES!', `zombies hold ${pct}%` + (best >= 0 ? ` · ${this.nm(this.teams[best].a)} led the cure` : ''), 'humanity', { a: best >= 0 ? this.teams[best].a : null });
+    } else { this.verdict = 'zombies'; this.banner('ZOMBIES WIN!', `${pct}% infected`, 'zwin'); }
     try { fs.writeFileSync(this.statsFile, JSON.stringify(this.stats)); } catch {}
   }
 
@@ -264,16 +335,16 @@ export class Game {
     const gov = this.teams.map(() => null);
     for (const p of this.players.values()) if (p.team !== null && (!gov[p.team] || p.score > gov[p.team].score)) gov[p.team] = p;
     const teams = this.teams.map((t, ti) => ({
-      a: t.a, c: t.color, land: land[ti], troops: t.troops | 0, pl: t.players, el: t.elim,
-      gov: gov[ti] ? { n: gov[ti].name, p: gov[ti].pic } : null,
-      pos: t.players > 0 && land[ti] > 0 ? this.centroid(ti) : null,
+      a: t.a, c: t.color, land: land[ti], troops: t.troops | 0, pl: t.zombie ? 1 : t.players, el: t.elim,
+      gov: t.zombie ? { n: 'ZOMBIES', p: null } : gov[ti] ? { n: gov[ti].name, p: gov[ti].pic } : null,
+      pos: (t.players > 0 || (t.zombie && this.zOn)) && land[ti] > 0 ? this.centroid(ti) : null,
     }));
     const wins = Object.entries(this.stats.wins).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => [k.includes(':') ? k.split(':')[1] : k, n]);
     const hall = Object.values(this.stats.hall).sort((a, b) => b.score - a.score).slice(0, 3);
     const walls = []; for (let i = 0; i < this.n; i++) if (this.wall[i] > now) walls.push(i);
     const tally = {}; for (const id of this.votes.values()) tally[id] = (tally[id] || 0) + 1;
     const vote = this.phase === 'vote' ? { left: Math.max(0, Math.round((this.voteUntil - now) / 1000)), opts: this.opts.map(o => ({ id: o.id, title: o.title, emoji: o.emoji, n: tally[o.id] || 0 })) } : null;
-    const msg = { t: 'state', map: this.mapId, vote, own: Array.from(this.owner), teams, walls, wins, hall,
+    const msg = { t: 'state', map: this.mapId, mode: this.cfg.mode || 'war', verdict: this.verdict, zin: this.outbreak && !this.zOn ? Math.max(0, Math.round((this.zStart - now) / 1000)) : 0, vote, own: Array.from(this.owner), teams, walls, wins, hall,
       left: Math.max(0, Math.round((this.endsAt - now) / 1000)), phase: this.phase, winner: this.winner,
       players: this.players.size, banners: this.banners.splice(0), fx: this.fx.splice(0), ev: this.events.splice(0) };
     return msg;

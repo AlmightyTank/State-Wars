@@ -7,7 +7,9 @@
   "scripts": {
     "start": "node --env-file=.env server.js",
     "demo": "node --env-file=.env server.js --demo",
-    "voices": "node --env-file=.env pregen.js"
+    "voices": "node --env-file=.env pregen.js",
+    "outbreak": "node --env-file=.env server.js --game=outbreak",
+    "outbreak-demo": "node --env-file=.env server.js --demo --game=outbreak"
   },
   "keywords": [],
   "author": "",

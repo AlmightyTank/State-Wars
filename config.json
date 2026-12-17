@@ -11,5 +11,7 @@
   "comebackCounties": 4,
   "wallSeconds": 15,
   "winnerScreenSeconds": 9,
-  "voteSeconds": 15
+  "voteSeconds": 15,
+  "zombieRate": 1.2,
+  "zombieDelaySeconds": 20
 }

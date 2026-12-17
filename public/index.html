@@ -57,7 +57,10 @@ function strikeSound(f) {
 }
 function bannerSound(b) {
   const st = NAMES[b.a] || '', on = talkAbout(() => teamPos(b.a), b.kind === 'win' ? 460 : 340);
-  if (b.kind === 'out') { A.fx.out(); A.say([st, PH.out], 3, 'out', on); }
+  if (b.kind === 'out') { A.fx.out(); A.say([st, S && S.mode === 'outbreak' ? PH.fallen : PH.out], 3, 'out', on); }
+  else if (b.kind === 'outbreak') { A.fx.siren(); A.say(PH.outbreak, 4, 'outbreak', b.x !== undefined ? talkAbout(() => [b.x, b.y], 340) : undefined); }
+  else if (b.kind === 'humanity') { A.fx.win(); A.say(PH.humanity, 4, 'win'); }
+  else if (b.kind === 'zwin') { A.fx.out(); A.say(PH.zwin, 4, 'win'); }
   else if (b.kind === 'back') { A.fx.back(); A.say([st, PH.back], 3, 'back', on); }
   else if (b.kind === 'map') { A.say([PH.nextMap, b.title], 3, 'map'); }
   else if (b.kind === 'win') { A.fx.win(); A.say([st, PH.win], 4, 'win', on); }
@@ -69,7 +72,7 @@ function stateSounds(s, caps) {
   if (s.vote && !prevVote) { A.fx.horn(); A.say(PH.vote, 3, 'vote'); }
   prevVote = !!s.vote;
   if (prevLeft !== null) {
-    if (s.left > prevLeft + 20) { A.fx.horn(); A.say(PH.newRound, 3, 'round'); leader = null; }
+    if (s.left > prevLeft + 20) { A.fx.horn(); A.say(s.mode === 'outbreak' ? PH.newRoundZ : PH.newRound, 3, 'round'); leader = null; }
     if (s.phase === 'play') {
       [[60, PH.min1], [30, PH.sec30], [10, PH.sec10]].forEach(([t, txt]) => { if (prevLeft > t && s.left <= t) A.say(txt, 3); });
       if (s.left <= 10 && s.left > 0 && s.left !== prevLeft) A.fx.beep();
@@ -274,6 +277,7 @@ function drawZoom(now) {
   S.teams.filter(t => t.pos && t.gov && t.land >= 1).sort((a, b) => b.land - a.land).forEach(t => {
     const x = ZX + (t.pos[0] - x0) * k, y = ZY + (t.pos[1] - y0) * k;
     if (x < ZX - 40 || x > ZX + ZW + 40 || y < ZY - 40 || y > ZY + ZH + 40) return;
+    if (t.a === 'ZOM') { g.font = '56px sans-serif'; g.textAlign = 'center'; g.fillText('🧟', x, y + 18); g.font = 'bold 20px sans-serif'; stroked('ZOMBIES', x, y + 48, 22, '#bff08a', '#10240a', 4); return; }
     let R = 24, full = false;
     const fb = { x1: x - 66, x2: x + 66, y1: y - 56, y2: y + 68 };
     if (t.land >= 25 && nFull < 9 && !hit(fb)) { placed.push(fb); full = true; nFull++; }
@@ -356,10 +360,11 @@ function frame(now) {
   for (let x = 0; x < 1080; x += 54) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 1920); g.stroke(); }
   for (let y = 0; y < 1920; y += 54) { g.beginPath(); g.moveTo(0, y); g.lineTo(1080, y); g.stroke(); }
   g.strokeStyle = '#8c7a55'; g.lineWidth = 8; g.strokeRect(6, 6, 1068, 1908);
-  stroked(`COMMENT YOUR ${mapId === 'us' ? 'STATE' : 'REGION'}`, 540, 132, 96, RED, '#2b0d0a', 14, 'center', 980);
-  stroked('TO JOIN', 540, 232, 96, RED, '#2b0d0a', 14, 'center', 980);
+  if (S && S.mode === 'outbreak') { stroked('ZOMBIE OUTBREAK', 540, 132, 96, '#7bd23f', '#10240a', 14, 'center', 980); stroked(`COMMENT YOUR ${mapId === 'us' ? 'STATE' : 'REGION'}`, 540, 232, 80, '#e8d9a8', '#10240a', 12, 'center', 980); }
+  else { stroked(`COMMENT YOUR ${mapId === 'us' ? 'STATE' : 'REGION'}`, 540, 132, 96, RED, '#2b0d0a', 14, 'center', 980);
+  stroked('TO JOIN', 540, 232, 96, RED, '#2b0d0a', 14, 'center', 980); }
   g.font = '900 34px Impact, sans-serif'; g.textAlign = 'center'; g.fillStyle = '#b0243a';
-  g.fillText('♥ = 1 TROOP  ·  100 = JET  ·  5K = NUKE', 540, 300);
+  g.fillText(S && S.mode === 'outbreak' ? '♥ = DEFENSE  ·  100 = AIR STRIKE  ·  5K = NUKE' : '♥ = 1 TROOP  ·  100 = JET  ·  5K = NUKE', 540, 300);
   if (!S) { g.fillStyle = INK; g.font = '40px sans-serif'; g.textAlign = 'center'; g.fillText('connecting…', 540, 700); return; }
 
   flash = flash.filter(f => now - f.t < 700); fxs = fxs.filter(f => now - f.t < f.dur); fxs.forEach(f => { if (f.k === 'nuke' && !f.hit && now - f.t >= 1300) { f.hit = true; shake = now; } });
@@ -372,11 +377,11 @@ function frame(now) {
   // banner (over the zoom view)
   if (!banner && bannerQ.length) { banner = { ...bannerQ.shift(), t: now }; bannerSound(banner); }
   if (banner) {
-    const a = now - banner.t, dur = banner.kind === 'win' ? 8000 : 3200;
+    const a = now - banner.t, dur = ['win', 'humanity', 'zwin'].includes(banner.kind) ? 8000 : 3200;
     if (a > dur) banner = null; else {
       const q = Math.min(1, a / 250), out = Math.min(1, (dur - a) / 250);
       g.save(); g.globalAlpha = Math.min(q, out); g.translate(540, 470 + (1 - q) * -30);
-      const col = { back: '#e91e63', out: '#b71c1c', win: '#ffc107' }[banner.kind];
+      const col = { back: '#e91e63', out: '#b71c1c', win: '#ffc107', outbreak: '#3d8f1f', humanity: '#1e88e5', zwin: '#2e7d32', map: '#6a1b9a' }[banner.kind];
       g.fillStyle = 'rgba(40,28,22,.93)'; rr(-440, -70, 880, 150, 22); g.fill(); g.strokeStyle = col; g.lineWidth = 6; g.stroke();
       stroked(banner.title, 0, 12, 64, '#fff', '#000', 6, 'center', 820);
       g.font = 'bold 30px sans-serif'; g.fillStyle = '#e8d9a8'; g.textAlign = 'center'; g.fillText(banner.sub, 0, 62);
@@ -387,7 +392,7 @@ function frame(now) {
   // timer
   const m = Math.floor(S.left / 60), s = String(S.left % 60).padStart(2, '0');
   g.fillStyle = 'rgba(40,28,22,.95)'; rr(250, 984, 580, 62, 31); g.fill();
-  stroked(S.vote ? `🗳 VOTE NEXT MAP · 0:${String(S.vote.left).padStart(2, '0')}` : S.phase === 'over' ? 'ROUND OVER' : `⏱ ${m}:${s} · MOST LAND WINS`, 540, 1028, 34, '#fff', '#000', 4);
+  stroked(S.vote ? `🗳 VOTE NEXT MAP · 0:${String(S.vote.left).padStart(2, '0')}` : S.phase === 'over' ? 'ROUND OVER' : S.mode === 'outbreak' ? (S.zin > 0 ? `☣ OUTBREAK IN ${S.zin}s` : `⏱ ${m}:${s} · SURVIVE THE OUTBREAK`) : `⏱ ${m}:${s} · MOST LAND WINS`, 540, 1028, 34, '#fff', '#000', 4);
 
   now0 = now; drawMini(v);
   if (A.blocked()) { g.fillStyle = 'rgba(0,0,0,.65)'; rr(700, 18, 360, 40, 20); g.fill(); g.fillStyle = '#fff'; g.font = 'bold 22px sans-serif'; g.textAlign = 'center'; g.fillText('🔇 click page to enable sound', 880, 46); }
@@ -437,8 +442,8 @@ function frame(now) {
   if (S.phase === 'over' && S.winner) { g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(0, 0, 1080, 1920); }
   g.fillStyle = 'rgba(40,28,22,.92)'; rr(14, 1736, 1052, 96, 16); g.fill();
   g.fillStyle = '#e8d9a8'; g.font = 'bold 27px sans-serif'; g.textAlign = 'center';
-  g.fillText(`1. Comment your ${mapId === 'us' ? 'state' : 'region'}   2. Tap the screen = troops`, 540, 1776);
-  g.fillText('3. Gifts: 100 coins = JET · 5,000 coins = NUKE', 540, 1814);
+  g.fillText(`1. Comment your ${mapId === 'us' ? 'state' : 'region'}   2. Tap the screen = ${S.mode === 'outbreak' ? 'defend & cure' : 'troops'}`, 540, 1776);
+  g.fillText(S.mode === 'outbreak' ? '3. Gifts: 100 coins = AIR STRIKE · 5,000 = NUKE the horde' : '3. Gifts: 100 coins = JET · 5,000 coins = NUKE', 540, 1814);
 }
 requestAnimationFrame(frame);
 </script></body></html>

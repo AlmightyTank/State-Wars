@@ -14,6 +14,7 @@ const USER = (val('user') || process.env.TIKTOK_USER || '').replace('@', '');
 const DEMO = !!flag('demo');
 
 const cfg = JSON.parse(fs.readFileSync(val('config') || new URL('./config.json', import.meta.url)));
+cfg.mode = val('game') || process.env.GAME_MODE || cfg.mode || 'war';
 const mapDir = new URL('./public/maps/', import.meta.url), mapCache = {};
 const loadMap = id => (mapCache[id] ||= JSON.parse(fs.readFileSync(new URL(`${id}.json`, mapDir))));
 let mapList = []; try { mapList = JSON.parse(fs.readFileSync(new URL('index.json', mapDir))).filter(m => fs.existsSync(new URL(`${m.id}.json`, mapDir))); } catch {}

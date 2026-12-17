@@ -57,3 +57,9 @@ Maps live in `public/maps/`. After each round viewers vote (comment a map name) 
 Included: United States (counties), United Kingdom, France, Italy, Spain, Canada, Mexico, Germany, Australia, Brazil, Japan, India.
 Rebuild or add maps with `node build-maps.js path/to/ne_10m_admin_1_states_provinces.geojson` (Natural Earth admin-1 data) after adding an entry to `MAPS` in `build-maps.js`. `node build-map.js` rebuilds the US map.
 Run `npm run voices` again after adding maps so the new region names have voice clips.
+
+## Zombie Outbreak mode
+`npm run outbreak` (or `npm run outbreak-demo`) starts the co-op mode: after a short delay a zombie horde appears and spreads across the map.
+Viewers still comment their region to join. Hearts = defense and cures, 100 coins = air strike on the horde, 5K = nuke. Teams never fight each other, only the zombies.
+The round ends with HUMANITY SURVIVES (zombies hold under half the map) or ZOMBIES WIN. Tune with `zombieRate` (spread speed) and `zombieDelaySeconds` in `config.json`.
+Run `npm run voices` again for the new announcer lines.
